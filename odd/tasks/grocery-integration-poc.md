@@ -260,8 +260,8 @@ Implements the shared product representation, CLI, test harness, and feasibility
 
 - **Specs:** S2, S6, S8, S9
 - **route:** shared-contract-cli
-- **status:** in_progress
-- **commit:** pending
+- **status:** done
+- **commit:** 233a4b9
 
 ### T2 — Metro adapter
 
@@ -269,8 +269,9 @@ Investigate the Metro MCP lead and implement/verify the Metro workstream indepen
 
 - **Specs:** S3, S5, S7, S8, S9
 - **route:** metro
-- **status:** pending
-- **commit:** pending
+- **status:** blocked
+- **blocker:** Both upstream-documented no-login search routes returned HTTP 403 to ordinary stdlib HTTP; next step requires a merchant-supported public route or an explicitly authorized dedicated test session. Do not use upstream Chrome/TLS impersonation or bypass access controls.
+- **commit:** cb2fb51
 
 ### T3 — Chez Duff adapter
 
@@ -278,8 +279,8 @@ Investigate Shopify/storefront capabilities and implement/verify the Chez Duff w
 
 - **Specs:** S4, S5, S7, S8, S9
 - **route:** chez-duff
-- **status:** pending
-- **commit:** pending
+- **status:** done
+- **commit:** 70f6933
 
 ### T4 — Final integration and verification
 
@@ -287,8 +288,17 @@ Integrate both adapters and the shared CLI, run the final verification and safet
 
 - **Specs:** S1, S5, S7, S8, S9, S10
 - **route:** integration-verification
-- **status:** pending
-- **commit:** pending
+- **status:** done
+- **commit:** 68a3b5d
+
+### T5 — Isolate shared CLI tests from live adapters
+
+Make the shared “missing adapter returns a useful nonzero error” test deterministic/offline by injecting `UnsupportedOperation` from the adapter boundary, rather than relying on the adapter module being absent once lazy merchant adapters exist. Stabilize the test seam without changing product behavior.
+
+- **Specs:** S6, S9
+- **route:** offline-cli-test
+- **status:** done
+- **commit:** ec43c3a
 
 ## Log
 
@@ -829,3 +839,47 @@ Research, implement, execute, verify, iterate and document.
 - Parent-observed T1 implementation and follow-up regressions passed `.venv/bin/python -m pytest -q`: 12 passed and 3 subtests passed. `uv` was unavailable; the parent created an ignored project-local `.venv` and installed pytest 9.2.0.
 - `PYTHONPATH=src PYTHONDONTWRITEBYTECODE=1 python3 -m grocery.cli --help` passed, and `git diff --check` was clean. Parent observed only the task document and T1's allowed project files as untracked additions.
 - T1 made no merchant/cart endpoint calls; merchant-specific results remain outside this shared-unit evidence. **Risk: none for this shared-unit change; no risk classification of future adapters is implied.** T1 remains `in_progress` until its work-unit commit and the later status/commit-ID transition.
+
+### L7 — T1 completion and merchant workstreams starting (2026-12-21)
+
+- T1 shared contract/CLI is committed as `233a4b9`. Parent-observed `.venv/bin/python -m pytest -q` passed (12 tests, 3 subtests); editable install and `.venv/bin/grocery --help` passed. Fake-only combined-store and handoff tests passed; T1 called no merchant/cart endpoint. Source spot-check confirmed `CartLine` and optional handoff return in `src/grocery/adapters/base.py:16-30`.
+- Native assessment for base `462398c90ed5d031b48aaf193c39cb174f63e024` to candidate `233a4b9da039d0f289de18a2db95859531335e2e`: `rddLine=on`, `nativeRisk=medium` (`.gitignore` executable_change), `reviewDue=false`, `reviewDueReason=under_budget`. No ordinary review was started because native said it was not due. T1 Task Size risk remains **Risk: none**; this is distinct from `nativeRisk=medium`.
+- T2 Metro and T3 Chez Duff are now starting; each commit remains `pending`. Metro live products/cart remain unverified, and no Metro login/session was provided.
+
+### L8 — Shared CLI adapter-boundary test isolation (2026-12-21)
+
+- After both merchant modules registered, `.venv/bin/python -m pytest -q` reported 22 passed, 1 failed, and 3 subtests passed. `CliTests.test_missing_adapter_returns_useful_nonzero_error` invoked `product duff not-available`; Duff was called and returned live HTTP 429 instead of a missing-module error. No cart/write action was attempted.
+- This is test-isolation evidence, not evidence that Duff product lookup is broken. T5 will make the test deterministic/offline by mocking `grocery.cli.get_adapter` to raise `UnsupportedOperation`.
+- T2 and T3 remain `in_progress`; T4 remains `pending`. **Risk: none for T5.**
+
+### L9 — Metro public-search denial and adapter verification
+
+- The upstream `search_products` full-search GET and `quick_search` autocomplete POST each returned HTTP 403 once; no product sample was returned. Parent ran `.venv/bin/python -m pytest -q tests/test_metro.py`: 7 passed.
+- Upstream `curl_cffi` impersonation is not permitted because it would evade the observed denial. No login, browser profile, cookie, cart write, or personal session was used; cart operations remain unsupported without a dedicated test session.
+- T2 is `blocked`, not done; T3 and T5 remain `in_progress`; T4 remains `pending`. **Risk: none for T2 code; the external search blocker is separate.**
+
+### L10 — Metro fail-closed adapter commit (2026-12-21)
+
+- The fail-closed Metro adapter and tests were committed as `cb2fb51` (374 changed lines). Parent-observed `.venv/bin/python -m pytest -q tests/test_metro.py` passed 7. Both ordinary documented no-login routes returned 403; no further route attempt or bypass was made. No login, browser profile, cookie, cart write, or personal session was used.
+- Native assessment of candidate `cb2fb51` from base `462398c90ed5d031b48aaf193c39cb174f63e024`: `nativeRisk=medium`, `reviewDue=false`, `reviewDueReason=under_budget`, `rddLine=on`; no independent verifier. No ordinary review was started because it was not due. Task Size Risk remains **none**, distinct from `nativeRisk=medium`.
+- T2 remains `blocked` despite the committed fail-closed adapter; T3 and T5 remain `in_progress`, and T4 remains `pending`.
+
+### L11 — Chez Duff adapter and product evidence
+
+- T3 code/tests were committed as `70f6933`. The worker's `.venv/bin/python -m pytest -q tests/test_duff.py` passed 8; the parent reran the same command and observed 8 passed.
+- The worker's one bounded UCP live `search "tomates"` returned exit 0 with five variant rows across three products. A representative row was `Tomate rouge LOCALE`, product `gid://shopify/Product/9404509520111`, variant `gid://shopify/ProductVariant/49614929101039`, CAD $2.99, available. Parent's separate read-only `product duff 'gid://shopify/Product/9404509520111' --json` returned HTTP-success JSON with the same IDs, name, product URL and image URL, CAD $2.99, availability true, unknown fields null, and a retrieved timestamp. The search preceded a later variant-name composition correction; that correction was fixture-tested only, not live-validated. Keep fixture assertions distinct from live evidence.
+- Cart add for variant `51565388529903`, quantity 2, returned `requires_browser`, a variant-specific `/cart/add` URL, and `cart_mutated:false`; the URL was not opened. L3's prior isolated-browser test verified the route merged with and preserved a control line, not access through a normal browser. CLI cart list/remove remain unsupported; no personal cart was touched.
+- Native assessment of candidate `70f6933` from base `462398c90ed5d031b48aaf193c39cb174f63e024`: `rddLine=on`, `nativeRisk=medium`, `reviewDue=false`, `reviewDueReason=under_budget`; no independent verifier. No ordinary review was started because it was not due. The adapter/tests unit is 492 changed lines (about 92 above the advisory 400); self-review found the UCP validation and deterministic tests cohesive/necessary, with no artificial split or code-golf. **Task Size Risk: none**, distinct from `nativeRisk=medium` and the advisory size.
+- T3 is done with documented cart limitations; T2 remains blocked, T5 remains `in_progress`, and T4 remains `pending`.
+
+### L12 — Offline CLI test isolation
+
+- The pre-fix full suite reported 22 passed, 1 failed, and 3 subtests passed; `CliTests.test_missing_adapter_returns_useful_nonzero_error` reached live Duff and got HTTP 429. T5 now mocks `grocery.cli.get_adapter` to raise `UnsupportedOperation`. Parent ran `.venv/bin/python -m pytest -q tests/test_cli.py tests/test_models.py`: 12 passed, 3 subtests passed. No merchant request was repeated and no cart action occurred.
+- T5 changed only `tests/test_cli.py` and was committed as `ec43c3a`. Native assessment of cumulative candidate `ec43c3a` from base `462398c90ed5d031b48aaf193c39cb174f63e024`: `rddLine=on`, `nativeRisk=medium`, `reviewDue=false`, `reviewDueReason=under_budget`; no independent verifier. No ordinary review was started because it was not due. **Risk: none for T5**, distinct from `nativeRisk`.
+- T4 final integration/reporting/secret scan/full-suite work is now `in_progress`; Metro remains blocked and Duff is complete.
+
+### L13 — Final feasibility integration
+
+- Parent reran `.venv/bin/python -m pytest -q`: 27 passed, 3 subtests passed in 0.14s. The T4 writer separately observed 27 passed plus 3 subtests, valid `verification/results.json`, clean `git diff --check`, no tracked secret/credential path-name matches via `git ls-files` (no secret contents read), and CLI help checks passed without merchant calls. Parent read back README, FEASIBILITY, `verification/results.json`, and PROGRESS; the matrix contains 18 capabilities per merchant with evidence and conservative statuses.
+- T4 committed docs only as `68a3b5d`; no source behavior changed. Native assessment of cumulative candidate `68a3b5d` from base `462398c90ed5d031b48aaf193c39cb174f63e024`: `rddLine=on`, `nativeRisk=medium` because of `.gitignore` executable change, `reviewDue=false`, `reviewDueReason=under_budget`, no independent verifier. No ordinary review was started because native said it was not due. **Task Size Risk: none**, distinct from `nativeRisk`.
+- T4 is complete; T2 remains blocked.
