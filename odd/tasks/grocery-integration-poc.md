@@ -1,0 +1,831 @@
+# Grocery Store Integration — Autonomous Technical Feasibility POC
+
+**Objective:** Maximize VERIFIED working functionality by investigating and implementing the smallest possible working proof of concept for the Metro and Marchand Chez Duff integrations.
+
+**Branch:** `feat/grocery-store-integration-poc`
+
+**Delivery strategy:** `ask-on-risk`
+
+**Test runner:** `pytest`
+
+## Specs
+
+### S1 — Scope, merchants, and exclusions
+
+Conduct an autonomous technical feasibility investigation and implement the smallest possible working POC for a personal, self-hosted grocery shopping application. The application is ultimately intended to search both merchants, select products and manually establish equivalents, maintain a grocery list, compare current prices, choose a merchant per product, transfer selected products into merchant carts, and let the user manually complete checkout. The application must NEVER automatically complete purchases. This assignment concerns ONLY merchant-integration feasibility.
+
+The merchants are:
+
+1. Metro Plouffe Waterloo — https://www.metro.ca/ — 4615 Rue Foster, Waterloo, Québec.
+2. Marchand Chez Duff — https://chezduff.ca/ — 3008 Rue Foster, Waterloo, Québec.
+
+Preferred technology is Python 3.11 or newer, uv if available, a lightweight HTTP client, Pytest, Playwright only where necessary, and JSON for machine-readable results. An individual adapter may use another language if an existing working library substantially reduces implementation effort. Keep the implementation simple, readable, and reusable.
+
+Do not implement a full frontend, production database, user management, household management, price history, notifications, scheduling, automatic checkout, payment processing, AI product matching, production infrastructure, a new MCP server, or unnecessary architectural abstractions.
+
+### S2 — Shared product representation
+
+Aim for this normalized structure and preserve merchant-specific identifiers required for subsequent cart operations:
+
+```json
+{
+  "store": "metro",
+  "external_id": "actual-product-id",
+  "variant_id": null,
+  "name": "Product name",
+  "description": null,
+  "url": "https://...",
+  "image_url": "https://...",
+  "price": 4.99,
+  "regular_price": 5.99,
+  "currency": "CAD",
+  "package_quantity": 454,
+  "package_unit": "g",
+  "unit_price": 10.99,
+  "unit_price_unit": "kg",
+  "available": true,
+  "on_sale": true,
+  "retrieved_at": "ISO-8601 timestamp"
+}
+```
+
+Use null for unavailable information; do not fabricate missing values. Account for products sold individually, by weight, by package, or by variable weight.
+
+### S3 — Metro investigation and adapter
+
+Treat https://github.com/Wingjam/metro-inc-mcp as an unverified lead. Investigate repository availability and maintenance status, license, existing functionality, authentication requirements, product search, store selection, product details, shopping-cart management, session persistence, and whether the same cart is accessible through the regular merchant website. Prefer reusing an existing working implementation over reinventing it. Verify experimentally; do not assume documentation describes current functionality.
+
+Implement and independently verify the Metro integration against the acceptance matrix in S5, including cart/session behavior in S7.
+
+### S4 — Marchand Chez Duff investigation and adapter
+
+Investigate whether the merchant uses Shopify and which supported storefront capabilities are available. The following are candidate endpoints only; do not assume availability until verified:
+
+- `/products.json`
+- `/collections/all/products.json`
+- `/search/suggest.json`
+- `/cart.js`
+- `/cart/add.js`
+- `/cart/update.js`
+- `/api/mcp`
+
+Also investigate Shopify cart permalinks, Shopify Storefront MCP, public storefront search, product variants, availability, product quantities and package sizes, cart persistence, existing-cart preservation, and browser-based integration alternatives.
+
+Implement and independently verify the Chez Duff integration against the acceptance matrix in S5, including cart/session behavior in S7.
+
+### S5 — Acceptance matrix and representative searches
+
+Independently investigate and verify these capabilities for EACH merchant:
+
+| ID | Capability |
+|---|---|
+| 01 | Search products by keyword |
+| 02 | Retrieve stable product or variant identifiers |
+| 03 | Retrieve product images |
+| 04 | Retrieve current product prices in CAD |
+| 05 | Retrieve package quantity and unit |
+| 06 | Retrieve product availability |
+| 07 | Add a product to a shopping cart |
+| 08 | Preserve existing cart contents |
+| 09 | Verify that the resulting cart can be accessed through a regular browser |
+| 10 | Remove the test product and restore the original cart state |
+
+Additionally investigate:
+
+| ID | Capability |
+|---|---|
+| 11 | Retrieve current cart contents |
+| 12 | Change product quantity |
+| 13 | Retrieve direct product URL |
+| 14 | Retrieve regular price versus promotional price |
+| 15 | Identify authentication requirements |
+| 16 | Identify store-specific pricing requirements |
+| 17 | Determine session persistence requirements |
+| 18 | Determine whether an MCP implementation is available and useful |
+
+The first ten capabilities are the primary acceptance criteria. Search real products using these representative French-language terms:
+
+- tomates
+- bananes
+- pommes
+- avocats
+- fraises
+- carottes
+- lait
+- beurre
+- œufs
+- fromage
+
+Not every merchant is expected to carry every product. Verify accented and non-accented search terms where relevant, collect a small representative sample of real product results, do not perform bulk catalogue extraction, and keep requests limited while respecting merchant rate limits.
+
+### S6 — Executable CLI
+
+Provide a simple CLI supporting equivalent commands to:
+
+```bash
+uv run grocery search "tomates"
+
+uv run grocery search "tomates" --store metro
+
+uv run grocery search "tomates" --store duff
+
+uv run grocery product metro PRODUCT_ID
+
+uv run grocery product duff PRODUCT_ID
+
+uv run grocery cart list metro
+
+uv run grocery cart list duff
+
+uv run grocery cart add metro PRODUCT_ID --qty 1
+
+uv run grocery cart add duff PRODUCT_ID --qty 1
+
+uv run grocery cart remove metro PRODUCT_ID
+
+uv run grocery cart remove duff PRODUCT_ID
+
+uv run grocery verify
+
+uv run grocery verify --store metro
+
+uv run grocery verify --store duff
+```
+
+Exact syntax may differ if justified. Provide human-readable output and a JSON output option wherever practical. Unsupported or blocked operations must return meaningful errors rather than simulated successes.
+
+### S7 — Cart testing, session transfer, and safety
+
+The key objective is determining how products can be transferred into a cart subsequently accessible using the user's normal browser. Investigate and compare, where applicable:
+
+1. Server-side API integration with account-based cart synchronization.
+2. Anonymous cart creation with a transferable cart URL.
+3. Shopify cart permalinks.
+4. Merchant-supported storefront APIs.
+5. Existing MCP integrations.
+6. Local browser extension operating within an authenticated merchant session.
+7. Playwright using a dedicated persistent profile.
+
+Prefer the simplest reliable implementation. Avoid a browser extension unless other approaches are insufficient; if required, a minimal proof of concept is acceptable and a complete extension UI is out of scope. Explicitly report whether each approach preserves existing cart contents.
+
+Authorized actions are public product searches, retrieval of public product information, creation of isolated anonymous test shopping carts, adding/modifying/removing products within isolated test carts, testing whether those carts can be opened in a browser, use of a dedicated test browser profile if explicitly provided, installation of project-local dependencies, and creation of local files and local Git commits.
+
+Do not modify an existing personal shopping cart unless a dedicated test session has explicitly been provided. Never place an order, proceed through payment, submit checkout, reserve a pickup slot, submit payment information, create merchant accounts, modify account settings, access unrelated browser profiles, extract credentials from the operating system or browser, attempt to bypass CAPTCHA/MFA/access controls, commit authentication cookies/tokens/credentials, or publish/push code to remote repositories.
+
+If authentication is necessary and unavailable, document the exact prerequisite and implement a reproducible procedure the user can execute later. Continue with other tasks. Clearly distinguish anonymous cart functionality, authenticated cart functionality, a cart created in an isolated HTTP session, and a cart actually accessible to the user in a regular browser. A successful HTTP response does not necessarily prove successful cart transfer; do not conflate these capabilities.
+
+### S8 — Verification evidence and status labels
+
+Every capability must be assigned exactly one of these statuses:
+
+- PASS — Successfully verified against the real merchant.
+- PARTIAL — Partially verified, with explicit limitations.
+- BLOCKED — Cannot proceed without credentials, human interaction, external access or another unavailable prerequisite.
+- FAIL — Attempted and confirmed not working through the tested approach.
+- UNKNOWN — Not investigated or insufficient evidence.
+
+Never report PASS based solely on reading documentation, reading source code, mocked responses, successful compilation, unit tests using fixtures, assumptions about Shopify, or assumptions about an MCP implementation. Real-world integration verification is required. Clearly distinguish the cart/session cases in S7 and do not treat a successful HTTP response as proof that cart transfer worked.
+
+### S9 — Execution, autonomy, and recovery
+
+Work autonomously and do not wait for human feedback unless absolutely unavoidable. If subagents are available, delegate independent workstreams:
+
+- Workstream A — Metro: research, implement, and verify the Metro integration.
+- Workstream B — Chez Duff: research, implement, and verify the Chez Duff integration.
+- Workstream C — Shared contract and CLI: implement a minimal shared product representation, command-line interface, test harness, and feasibility reporting.
+
+Workstreams A and B should run concurrently whenever possible. Use separate files and directories to avoid conflicts. The orchestrator is responsible for integration, verification, and maintaining overall progress. Do not let a blocked merchant prevent progress on the other merchant.
+
+Iterate autonomously within the defined scope. Do not request confirmation for another test attempt, another debugging iteration, retrying a failed local test, trying another documented integration approach, installing project-local development dependencies, refactoring the implementation, reading public documentation, inspecting relevant open-source repositories, running verification again, or creating local Git commits. There is no user-imposed single-attempt restriction; do not invent artificial one-attempt approval gates. When an approach fails: diagnose it, correct it or select another legitimate approach, retry when appropriate, record the result, and continue independently. Avoid repeating identical failed requests without new evidence. Respect actual runtime permissions, tool restrictions, merchant rate limits, and safety boundaries. If an operation requires unavailable authorization or human interaction, mark that specific operation BLOCKED and move on; do not stop the entire mission because one capability is blocked.
+
+Maintain these files throughout the session and update PROGRESS.md after each significant milestone:
+
+```text
+README.md
+PROGRESS.md
+FEASIBILITY.md
+verification/results.json
+```
+
+Include completed work, current investigation, known blockers, failed approaches, next actions, and commands required to reproduce results. Create incremental local Git commits after meaningful working milestones and keep the repository in a recoverable state. If context compaction occurs or a worker is interrupted, use repository documentation to resume; do not depend exclusively on conversational context.
+
+### S10 — Final verification, deliverables, and success
+
+Before declaring completion, run all implemented local tests, run representative live product searches, verify both merchant adapters independently, verify the combined search command, verify cart operations wherever safely possible, confirm no secrets are tracked by Git, confirm setup instructions are reproducible, and reconcile the feasibility matrix with actual evidence.
+
+Use independent verification if a suitable verifier is available. If the configured verifier is unavailable, perform direct verification using executable commands and clearly disclose the limitation; do not let an unavailable optional verifier prevent other useful work.
+
+Final deliverables:
+
+1. Working source code for both merchant adapters, to the extent technically possible.
+2. An executable CLI.
+3. Installation and execution instructions.
+4. Real sample product search results.
+5. Reproducible integration tests.
+6. A completed feasibility matrix.
+7. A description of authentication and session requirements.
+8. A recommendation for the simplest production integration approach.
+9. A list of remaining blockers requiring user intervention.
+10. A clean local Git history with incremental commits.
+
+FEASIBILITY.md must include this summary table:
+
+| Capability | Metro | Chez Duff | Evidence / Limitations |
+|---|---|---|---|
+| Keyword search | | | |
+| Product ID | | | |
+| Product image | | | |
+| Current price | | | |
+| Package size | | | |
+| Availability | | | |
+| Add to cart | | | |
+| Preserve cart | | | |
+| Browser-accessible cart | | | |
+| Remove product | | | |
+
+Conclude with a recommendation for each merchant:
+
+- GO
+- GO WITH LIMITATIONS
+- NO-GO
+- REQUIRES FURTHER INVESTIGATION
+
+The ideal outcome is that the user can clone or open the repository, run a couple of commands, search both merchants for tomatoes, inspect real prices, add selected products to isolated merchant carts, and open those carts in a browser. A partially successful implementation with verified evidence and clearly documented blockers is preferable to a supposedly complete implementation containing assumptions, mocks, or unverified functionality.
+
+## Tasks
+
+### T1 — Shared contract and CLI
+
+Implements the shared product representation, CLI, test harness, and feasibility-reporting foundation. Preserve the normalized fields, null/no-fabrication rule, command behavior, human-readable output, and practical JSON output.
+
+- **Specs:** S2, S6, S8, S9
+- **route:** shared-contract-cli
+- **status:** in_progress
+- **commit:** pending
+
+### T2 — Metro adapter
+
+Investigate the Metro MCP lead and implement/verify the Metro workstream independently against the capability matrix and safe cart/session requirements. Record evidence and limitations rather than inferring success from source or documentation.
+
+- **Specs:** S3, S5, S7, S8, S9
+- **route:** metro
+- **status:** pending
+- **commit:** pending
+
+### T3 — Chez Duff adapter
+
+Investigate Shopify/storefront capabilities and implement/verify the Chez Duff workstream independently against the capability matrix and safe cart/session requirements. Treat candidate endpoints as unverified until tested.
+
+- **Specs:** S4, S5, S7, S8, S9
+- **route:** chez-duff
+- **status:** pending
+- **commit:** pending
+
+### T4 — Final integration and verification
+
+Integrate both adapters and the shared CLI, run the final verification and safety checks, reconcile the feasibility evidence, and complete the requested deliverables and merchant recommendations. Record any blocked or limited capabilities explicitly.
+
+- **Specs:** S1, S5, S7, S8, S9, S10
+- **route:** integration-verification
+- **status:** pending
+- **commit:** pending
+
+## Log
+
+### L1
+
+# Mission: Grocery Store Integration — Autonomous Technical Feasibility POC
+
+You are responsible for conducting an autonomous technical feasibility investigation and implementing a working proof of concept for a personal, self-hosted grocery shopping application.
+
+This is an overnight autonomous development session. I will be unavailable for several hours.
+
+Your objective is to maximize VERIFIED working functionality, not simply produce research, documentation, architecture proposals or speculative implementations.
+
+Do not wait for human feedback unless absolutely unavoidable.
+
+## 1. Business context
+
+I regularly purchase groceries from two merchants located in Waterloo, Québec, Canada:
+
+1. Metro Plouffe Waterloo
+   - https://www.metro.ca/
+   - 4615 Rue Foster, Waterloo, Québec
+
+2. Marchand Chez Duff
+   - https://chezduff.ca/
+   - 3008 Rue Foster, Waterloo, Québec
+
+The eventual application will allow me to:
+
+- Search both merchants simultaneously.
+- Select products and manually establish equivalent products across merchants.
+- Maintain my own grocery list.
+- Compare current prices.
+- Select which merchant should supply each product.
+- Transfer selected products into the corresponding merchant's shopping cart.
+- Open each merchant's website and manually complete checkout.
+
+The application will NEVER automatically complete purchases.
+
+This assignment concerns ONLY the technical feasibility of merchant integrations.
+
+## 2. Existing research leads
+
+Investigate these resources independently. Treat them as unverified leads, not established facts.
+
+### Metro
+
+An existing unofficial open-source MCP implementation may be available:
+
+https://github.com/Wingjam/metro-inc-mcp
+
+Investigate:
+
+- Repository availability and maintenance status.
+- License.
+- Existing functionality.
+- Authentication requirements.
+- Product search.
+- Store selection.
+- Product details.
+- Shopping cart management.
+- Session persistence.
+- Whether the same shopping cart is accessible through the regular merchant website.
+
+Prefer reusing existing working implementations over reinventing them.
+
+Do not assume documentation accurately represents current functionality. Verify experimentally.
+
+### Marchand Chez Duff
+
+The merchant may be using Shopify.
+
+Investigate whether this is correct and which supported storefront capabilities are available.
+
+Candidate endpoints include:
+
+- /products.json
+- /collections/all/products.json
+- /search/suggest.json
+- /cart.js
+- /cart/add.js
+- /cart/update.js
+- /api/mcp
+
+Also investigate:
+
+- Shopify cart permalinks.
+- Shopify Storefront MCP.
+- Public storefront search.
+- Product variants.
+- Product availability.
+- Product quantities and package sizes.
+- Cart persistence.
+- Existing cart preservation.
+- Browser-based integration alternatives.
+
+Do not assume any of these endpoints are available until verified.
+
+## 3. Scope
+
+Implement the smallest possible working POC that demonstrates the required integrations.
+
+Preferred technology:
+
+- Python 3.11 or newer.
+- uv, if available.
+- Lightweight HTTP client.
+- Pytest.
+- Playwright only where necessary.
+- JSON for machine-readable results.
+
+You may choose a different implementation language for an individual adapter if an existing working library substantially reduces implementation effort.
+
+Do NOT implement:
+
+- A full frontend.
+- A production database.
+- User management.
+- Household management.
+- Price history.
+- Notifications.
+- Scheduling.
+- Automatic checkout.
+- Payment processing.
+- AI product matching.
+- Production infrastructure.
+- A new MCP server.
+- Unnecessary architectural abstractions.
+
+Keep the implementation simple, readable and reusable.
+
+## 4. Execution strategy
+
+Work autonomously.
+
+If subagents are available, delegate independent workstreams:
+
+### Workstream A — Metro
+
+Research, implement and verify the Metro integration.
+
+### Workstream B — Chez Duff
+
+Research, implement and verify the Chez Duff integration.
+
+### Workstream C — Shared contract and CLI
+
+Implement a minimal shared product representation, command-line interface, test harness and feasibility reporting.
+
+Workstreams A and B should run concurrently whenever possible.
+
+Use separate files and directories to avoid conflicts.
+
+The orchestrator is responsible for integration, verification and maintaining overall progress.
+
+Do not allow a blocked merchant to prevent progress on the other merchant.
+
+## 5. Required acceptance matrix
+
+For EACH merchant, independently investigate and verify the following:
+
+| ID | Capability |
+|---|---|
+| 01 | Search products by keyword |
+| 02 | Retrieve stable product or variant identifiers |
+| 03 | Retrieve product images |
+| 04 | Retrieve current product prices in CAD |
+| 05 | Retrieve package quantity and unit |
+| 06 | Retrieve product availability |
+| 07 | Add a product to a shopping cart |
+| 08 | Preserve existing cart contents |
+| 09 | Verify that the resulting cart can be accessed through a regular browser |
+| 10 | Remove the test product and restore the original cart state |
+
+Additionally investigate:
+
+| ID | Capability |
+|---|---|
+| 11 | Retrieve current cart contents |
+| 12 | Change product quantity |
+| 13 | Retrieve direct product URL |
+| 14 | Retrieve regular price versus promotional price |
+| 15 | Identify authentication requirements |
+| 16 | Identify store-specific pricing requirements |
+| 17 | Determine session persistence requirements |
+| 18 | Determine whether an MCP implementation is available and useful |
+
+The first ten capabilities are the primary acceptance criteria.
+
+## 6. Verification rules
+
+Every capability must be assigned one of these statuses:
+
+- PASS — Successfully verified against the real merchant.
+- PARTIAL — Partially verified, with explicit limitations.
+- BLOCKED — Cannot proceed without credentials, human interaction, external access or another unavailable prerequisite.
+- FAIL — Attempted and confirmed not working through the tested approach.
+- UNKNOWN — Not investigated or insufficient evidence.
+
+Never report PASS based solely on:
+
+- Reading documentation.
+- Reading source code.
+- Mocked responses.
+- Successful compilation.
+- Unit tests using fixtures.
+- Assumptions about Shopify.
+- Assumptions about an MCP implementation.
+
+Real-world integration verification is required.
+
+Clearly distinguish between:
+
+- Anonymous cart functionality.
+- Authenticated cart functionality.
+- A cart created in an isolated HTTP session.
+- A cart actually accessible to the user in a regular browser.
+
+A successful HTTP response does not necessarily prove successful cart transfer.
+
+Do not conflate these capabilities.
+
+## 7. Search test cases
+
+Test real product searches using representative French-language grocery terms:
+
+- tomates
+- bananes
+- pommes
+- avocats
+- fraises
+- carottes
+- lait
+- beurre
+- œufs
+- fromage
+
+Not every merchant is expected to carry every product.
+
+Verify accented and non-accented search terms where relevant.
+
+Collect a small representative sample of real product results.
+
+Do not perform bulk catalogue extraction. Keep requests limited and respect merchant rate limits.
+
+## 8. Expected product representation
+
+Aim for a normalized structure similar to:
+
+```json
+{
+  "store": "metro",
+  "external_id": "actual-product-id",
+  "variant_id": null,
+  "name": "Product name",
+  "description": null,
+  "url": "https://...",
+  "image_url": "https://...",
+  "price": 4.99,
+  "regular_price": 5.99,
+  "currency": "CAD",
+  "package_quantity": 454,
+  "package_unit": "g",
+  "unit_price": 10.99,
+  "unit_price_unit": "kg",
+  "available": true,
+  "on_sale": true,
+  "retrieved_at": "ISO-8601 timestamp"
+}
+```
+
+Use null for unavailable information.
+
+Do not fabricate missing values.
+
+Preserve merchant-specific identifiers needed to subsequently add products to a shopping cart.
+
+Account for products sold individually, by weight, by package or by variable weight.
+
+## 9. Required executable interface
+
+Provide a simple CLI supporting equivalent commands to:
+
+```bash
+uv run grocery search "tomates"
+
+uv run grocery search "tomates" --store metro
+
+uv run grocery search "tomates" --store duff
+
+uv run grocery product metro PRODUCT_ID
+
+uv run grocery product duff PRODUCT_ID
+
+uv run grocery cart list metro
+
+uv run grocery cart list duff
+
+uv run grocery cart add metro PRODUCT_ID --qty 1
+
+uv run grocery cart add duff PRODUCT_ID --qty 1
+
+uv run grocery cart remove metro PRODUCT_ID
+
+uv run grocery cart remove duff PRODUCT_ID
+
+uv run grocery verify
+
+uv run grocery verify --store metro
+
+uv run grocery verify --store duff
+```
+
+Exact syntax may differ if justified.
+
+Provide human-readable output and a JSON output option wherever practical.
+
+Unsupported or blocked operations must return meaningful errors rather than simulated successes.
+
+## 10. Cart testing and safety boundaries
+
+You are explicitly authorized to:
+
+- Perform public product searches.
+- Retrieve public product information.
+- Create isolated anonymous test shopping carts.
+- Add, modify and remove products within isolated test carts.
+- Test whether those carts can be opened in a browser.
+- Use a dedicated test browser profile if explicitly provided.
+- Install project-local dependencies.
+- Create local files and local Git commits.
+
+Do not modify an existing personal shopping cart unless I have explicitly provided a dedicated test session for that purpose.
+
+Never:
+
+- Place an order.
+- Proceed through payment.
+- Submit checkout.
+- Reserve a pickup slot.
+- Submit payment information.
+- Create merchant accounts.
+- Modify account settings.
+- Access unrelated browser profiles.
+- Extract credentials from the operating system or browser.
+- Attempt to bypass CAPTCHA, MFA or access controls.
+- Commit authentication cookies, tokens or credentials.
+- Publish or push code to remote repositories.
+
+If authentication is necessary and unavailable, document the exact prerequisite and implement a reproducible procedure that I can execute later.
+
+Continue with other tasks.
+
+## 11. Browser session investigation
+
+One of the most important objectives is determining how products can be transferred into a shopping cart that I can subsequently access using my normal browser.
+
+Investigate and compare, where applicable:
+
+1. Server-side API integration with account-based cart synchronization.
+2. Anonymous cart creation with a transferable cart URL.
+3. Shopify cart permalinks.
+4. Merchant-supported storefront APIs.
+5. Existing MCP integrations.
+6. Local browser extension operating within an authenticated merchant session.
+7. Playwright using a dedicated persistent profile.
+
+Prefer the simplest reliable implementation.
+
+Avoid building a browser extension unless other approaches are insufficient.
+
+If a browser extension is required, a minimal proof of concept is acceptable. Do not build a complete extension UI.
+
+Explicitly report whether each approach preserves existing cart contents.
+
+## 12. Autonomous iteration policy
+
+This is standing authorization for iterative development and verification within the defined scope.
+
+Do NOT request confirmation for:
+
+- Another test attempt.
+- Another debugging iteration.
+- Retrying a failed local test.
+- Trying another documented integration approach.
+- Installing project-local development dependencies.
+- Refactoring your own implementation.
+- Reading public documentation.
+- Inspecting relevant open-source repositories.
+- Running verification again.
+- Creating local Git commits.
+
+There is no user-imposed single-attempt restriction.
+
+Do not invent artificial one-attempt approval gates.
+
+When an approach fails:
+
+1. Diagnose the failure.
+2. Correct it or select another legitimate approach.
+3. Retry when appropriate.
+4. Record the result.
+5. Continue independently.
+
+Avoid repeating identical failed requests without new evidence.
+
+Respect actual runtime permissions, tool restrictions, merchant rate limits and safety boundaries.
+
+If an operation requires unavailable authorization or human interaction, mark that specific operation BLOCKED and move on.
+
+Do not stop the entire mission because one capability is blocked.
+
+## 13. Persistence and interruption recovery
+
+Maintain these files throughout the session:
+
+```text
+README.md
+PROGRESS.md
+FEASIBILITY.md
+verification/results.json
+```
+
+Update PROGRESS.md after each significant milestone.
+
+Include:
+
+- Completed work.
+- Current investigation.
+- Known blockers.
+- Failed approaches.
+- Next actions.
+- Commands required to reproduce results.
+
+Create incremental local Git commits after meaningful working milestones.
+
+Keep the repository in a recoverable state.
+
+If context compaction occurs or a worker is interrupted, use the repository documentation to resume work.
+
+Do not depend exclusively on conversational context.
+
+## 14. Final verification
+
+Before declaring completion:
+
+- Run all implemented local tests.
+- Run representative live product searches.
+- Verify both merchant adapters independently.
+- Verify the combined search command.
+- Verify cart operations wherever safely possible.
+- Confirm no secrets are tracked by Git.
+- Confirm setup instructions are reproducible.
+- Reconcile the feasibility matrix with actual evidence.
+
+Use independent verification if a suitable verifier is available.
+
+If the configured verifier is unavailable, perform direct verification using executable commands and clearly disclose the limitation. Do not let an unavailable optional verifier prevent other useful work.
+
+## 15. Required final deliverables
+
+At the end of the session, I expect:
+
+1. Working source code for both merchant adapters, to the extent technically possible.
+2. An executable CLI.
+3. Installation and execution instructions.
+4. Real sample product search results.
+5. Reproducible integration tests.
+6. A completed feasibility matrix.
+7. A description of authentication and session requirements.
+8. A recommendation for the simplest production integration approach.
+9. A list of remaining blockers requiring my intervention.
+10. A clean local Git history with incremental commits.
+
+FEASIBILITY.md must include a summary table:
+
+| Capability | Metro | Chez Duff | Evidence / Limitations |
+|---|---|---|---|
+| Keyword search | | | |
+| Product ID | | | |
+| Product image | | | |
+| Current price | | | |
+| Package size | | | |
+| Availability | | | |
+| Add to cart | | | |
+| Preserve cart | | | |
+| Browser-accessible cart | | | |
+| Remove product | | | |
+
+Conclude with a recommendation for each merchant:
+
+- GO
+- GO WITH LIMITATIONS
+- NO-GO
+- REQUIRES FURTHER INVESTIGATION
+
+## 16. Definition of success
+
+The ideal outcome is that tomorrow morning I can clone or open this repository, run a couple of commands, search both merchants for tomatoes, inspect real prices, add selected products to isolated merchant carts and open those carts in a browser.
+
+A partially successful implementation with verified evidence and clearly documented blockers is preferable to a supposedly complete implementation containing assumptions, mocks or unverified functionality.
+
+Start immediately.
+
+Do not respond with only a proposed plan.
+
+Research, implement, execute, verify, iterate and document.
+
+### L2 — T1 start and Chez Duff evidence (2026-12-21)
+
+- T1 started. Public Shopify product JSON returned HTTP 200 with product/variant IDs, prices, availability, images, and grams fields; collection JSON returned HTTP 429 once and was not retried. Public suggest search returned tomato results; `/api/mcp` returned 404.
+- The live UCP profile advertised catalog and cart MCP capabilities. Its tools included `search_catalog`, `lookup_catalog`, `get_product`, `create_cart`, `get_cart`, `update_cart`, and `cancel_cart`. Live search returned actual product and variant identifiers, URLs, images, CAD prices, and availability; e.g. `Tomate rouge LOCALE` (product `9404509520111`, variant `49614929101039`, CAD $2.99, available) and `Tomate rouge - Petite` (variant `51565388529903`, CAD $1.19). Package-size semantics remain uncertain; no units are inferred. Official Shopify cart MCP documentation (https://shopify.dev/docs/agents/carts-and-checkout/cart-mcp) describes unauthenticated UCP cart calls and replacement semantics for `update_cart`; it also says the old Storefront MCP at `/api/mcp` has been removed.
+- Anonymous UCP cart add/list/update/remove and quantity-change/restore operations were verified. `update_cart` replaces the full line-item list, so preserving items requires sending the complete desired cart. An initial create attempt raised `KeyError: 'cart'` because the parser assumed `structuredContent.cart`; that attempt's outcome is uncertain. A subsequent response without context showed the cart directly in `structuredContent`.
+- In an isolated browser, a Shopify permalink with `?storefront=true` showed the control and test products (3 articles, CAD $5.37); removing the test item retained the control. A test-only permalink replaced the control, and a control-only permalink restored it: permalinks are browser-accessible but do not merge existing cart contents. UCP `continue_url` testing only confirmed redirect to checkout; no checkout controls, payment, or pickup reservation were used. Do not recommend that URL for the manual-cart flow. A Waterloo pickup option was visible, but no location was selected; Waterloo-specific pricing remains unverified. No personal browser profile or merchant credentials were accessed.
+- Outstanding: product package-size/unit semantics and Waterloo-specific pricing remain unverified; Metro and shared CLI work remain.
+
+### L3 — Same-session Shopify cart operations (2026-12-21)
+
+- In an isolated Playwright context, `GET /cart.js` returned HTTP 200 with the control product `Tomate rouge LOCALE` (variant `49614929101039`, quantity 1). Same-origin `POST /cart/add.js` for test variant `51565388529903`, quantity 2, returned HTTP 200; the cart then contained both lines, demonstrating merge/preservation in that browser session.
+- `POST /cart/update.js` changed test quantity 2→1 and then 0; both returned HTTP 200, and the control remained after the test line disappeared. Direct browser navigation to `/cart/add?id=51565388529903&quantity=2` also merged the test item with the control; the test item was removed via `/cart/update.js` and control-only state verified.
+- Same-session browser AJAX/GET operations are the simplest demonstrated way to preserve existing cart contents. This does not establish that the CLI can access the normal browser session; a browser-side handoff or extension would be needed. No personal browser was touched.
+- One `/cart.js` attempt from `about:blank` failed on relative-URL parsing; after opening the merchant page in the isolated context, it returned HTTP 200. This was a harness-context issue, not a merchant failure.
+
+### L4 — Metro read-only research handoff (2026-12-21)
+
+- **Repository/source facts only:** `Wingjam/metro-inc-mcp` is public and non-archived; GitHub API reported a 2026-12-05 push and latest commit `49e081d` (“feat: detect VPN network ban on Cloudflare blocks”). It is MIT-licensed, requires Python ≥3.11, and lists `mcp[cli]>=2`, `curl_cffi>=0.17`, and `selectolax>=1`; Playwright is optional for login. README/source describes no-login `quick_search` and `search_products`, one `METRO_BANNER` per instance, and authenticated cart view/add/update/remove tools using Moi ID cookies. Relevant files: `src/metro_inc_mcp/catalog.py`, `cart.py`, and `auth.py`. README describes interactive Chrome/CAPTCHA login, a cookie file, and sessions that may expire after about 30–45 minutes idle. No credentials or cart actions were used.
+- **Live evidence:** Metro's public homepage was retrievable. `/recherche?filter=tomates` returned HTTP 404; this does not establish search failure because source documents different request behavior. No live product result or product fields have been confirmed. README offline fixture tests are not live verification.
+- **Conservative status snapshot:** product search, IDs, images, CAD price, package, and availability UNKNOWN; add/remove BLOCKED for this work without a dedicated test login; cart preservation and browser access UNKNOWN; authentication, store-specific pricing, session behavior, and MCP usefulness PARTIAL based only on source/docs. Next: bounded anonymous/live search experiment through the existing implementation; do not attempt login or cart writes.
+
+### L5 — Chez Duff live catalog search sample (2026-12-21)
+
+- Parent ran 11 small UCP `search_catalog` queries (`tomates`, `bananes`, `pommes`, `avocats`, `fraises`, `carottes`, `lait`, `beurre`, `œufs`, `oeufs`, `fromage`) with context `CA`, `QC`, `fr-CA`, `CAD`. Each returned HTTP 200 and 3 products at limit 3; accented and unaccented egg queries returned the same leading products. No bulk catalog work was performed.
+- Representative live results (minor-unit prices converted to CAD): `Tomate rouge - Petite` $1.19 (variant `51565388529903`) and `Tomate rouge LOCALE` $2.99 (variant `49614929101039`); `Bananes - Main de 6` $3.59; `Fraises de serre LOCALE - 340g` variants ranged $6.99–$13.00; `Lait 3,25% - 4L` $9.21; `Oeufs larges - 12` $5.99; `Fromage en grains 1Kg` $19.99; and `Brie Brise du matin – 300 g` $8.99 with list price $14.99.
+- Availability was `true` for the sampled variants. The strawberry prices span variants; do not map prices to package sizes without extracting each variant's size. Names provide the stated sizes above, but no broader package/unit normalization is established by these observations.
+
+### L6 — Shared contract and CLI verification (2026-12-21)
+
+- Parent-observed T1 implementation and follow-up regressions passed `.venv/bin/python -m pytest -q`: 12 passed and 3 subtests passed. `uv` was unavailable; the parent created an ignored project-local `.venv` and installed pytest 9.2.0.
+- `PYTHONPATH=src PYTHONDONTWRITEBYTECODE=1 python3 -m grocery.cli --help` passed, and `git diff --check` was clean. Parent observed only the task document and T1's allowed project files as untracked additions.
+- T1 made no merchant/cart endpoint calls; merchant-specific results remain outside this shared-unit evidence. **Risk: none for this shared-unit change; no risk classification of future adapters is implied.** T1 remains `in_progress` until its work-unit commit and the later status/commit-ID transition.
