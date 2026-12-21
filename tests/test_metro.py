@@ -279,6 +279,80 @@ class MetroAdapterTests(TestCase):
             quantity=2,
         )])
 
+    def test_find_stores_returns_validated_candidates_through_structured_tool(self):
+        response = ToolResult({
+            "postal_code": "G0L 3E0",
+            "stores": [{"store_id": "274", "name": "Metro Plouffe Waterloo", "address": "4615 Rue Foster"}],
+        })
+        with mock_mcp(response) as mcp:
+            found = self.adapter.find_stores("G0L 3E0")
+
+        self.assertEqual(mcp["calls"], [("find_stores", {"postal_code": "G0L 3E0", "language": "fr"})])
+        self.assertEqual(found, {
+            "postal_code": "G0L 3E0",
+            "stores": [{"store_id": "274", "name": "Metro Plouffe Waterloo", "address": "4615 Rue Foster"}],
+        })
+
+        with mock_mcp(ToolResult({"postal_code": "G0L 3E0", "stores": [{"store_id": "bad", "name": "Store"}]})):
+            with self.assertRaisesRegex(UnsupportedOperation, "store id"):
+                self.adapter.find_stores("G0L 3E0")
+
+    def test_set_pickup_store_requires_exact_structured_confirmation(self):
+        success = ToolResult({
+            "store_id": "274",
+            "store_name": "Metro Plouffe Waterloo",
+            "service_type": "PICK_UP_IN_STORE",
+            "store_changed": True,
+            "timeslot": None,
+        })
+        with mock_mcp(success) as mcp:
+            result = self.adapter.set_pickup_store("274", "G0L 3E0")
+
+        self.assertEqual(mcp["calls"], [
+            ("set_pickup_store", {"store_id": "274", "postal_code": "G0L 3E0"})
+        ])
+        self.assertEqual(result, {
+            "store_id": "274",
+            "store_name": "Metro Plouffe Waterloo",
+            "service_type": "PICK_UP_IN_STORE",
+            "store_changed": True,
+            "timeslot": None,
+        })
+
+        with mock_mcp(ToolResult({"store_id": "275"})):
+            with self.assertRaisesRegex(UnsupportedOperation, "did not confirm"):
+                self.adapter.set_pickup_store("274", "G0L 3E0")
+
+        for store_changed in (False, None):
+            with self.subTest(store_changed=store_changed):
+                response: dict[str, object] = {"store_id": "274"}
+                if store_changed is not None:
+                    response["store_changed"] = store_changed
+                with mock_mcp(ToolResult(response)):
+                    with self.assertRaisesRegex(UnsupportedOperation, "requested store change"):
+                        self.adapter.set_pickup_store("274", "G0L 3E0")
+
+        with mock_mcp(ToolResult({"store_id": "274"})) as mcp:
+            with self.assertRaisesRegex(UnsupportedOperation, "store id"):
+                self.adapter.set_pickup_store("bad", "G0L 3E0")
+            self.assertEqual(mcp["parameters"], [])
+
+    def test_set_pickup_store_rejects_changed_cookie_before_client_creation(self):
+        confirmed = b'{"session":"confirmed"}'
+        current = b'{"session":"changed"}'
+        with mock_mcp(
+            ToolResult({"store_id": "274"}),
+            cookie_contents=current,
+            confirmed_cookie_sha256=hashlib.sha256(confirmed).hexdigest(),
+        ) as mcp:
+            with self.assertRaisesRegex(UnsupportedOperation, "METRO_TEST_SESSION_CONFIRMED_SHA256"):
+                self.adapter.set_pickup_store("274", "G0L 3E0")
+
+        self.assertEqual(mcp["cookie_reads"], [Path(_TEST_COOKIE_FILE)])
+        self.assertEqual(mcp["parameters"], [])
+        self.assertEqual(mcp["calls"], [])
+        self.assertEqual(mcp["lifecycle"], [])
+
     def test_add_requires_an_exact_structured_success(self):
         success = ToolResult({"added": [{
             "code": "000123", "status": "success", "requested_quantity": 2,

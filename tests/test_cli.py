@@ -63,6 +63,53 @@ class CliTests(TestCase):
         self.assertEqual(payload[0]["name"], "tomates")
         self.assertIsNone(payload[0]["price"])
 
+    def test_store_find_and_set_pickup_dispatch_separately_with_json_results(self):
+        class StoreAdapter:
+            def __init__(self):
+                self.calls = []
+
+            def find_stores(self, postal_code):
+                self.calls.append(("find_stores", postal_code))
+                return {"postal_code": postal_code, "stores": [{"store_id": "274", "name": "Metro Plouffe Waterloo"}]}
+
+            def set_pickup_store(self, store_id, postal_code):
+                self.calls.append(("set_pickup_store", store_id, postal_code))
+                return {"store_id": store_id, "store_name": "Metro Plouffe Waterloo", "store_changed": True}
+
+        adapter = StoreAdapter()
+        with patch("grocery.cli.get_adapter", return_value=adapter):
+            output = StringIO()
+            with redirect_stdout(output):
+                result = main(["store", "find", "metro", "--postal-code", "G0L 3E0", "--json"])
+        self.assertEqual(result, 0)
+        self.assertEqual(json.loads(output.getvalue()), {
+            "postal_code": "G0L 3E0", "stores": [{"store_id": "274", "name": "Metro Plouffe Waterloo"}]
+        })
+        self.assertEqual(adapter.calls, [("find_stores", "G0L 3E0")])
+
+        with patch("grocery.cli.get_adapter", return_value=adapter):
+            output = StringIO()
+            with redirect_stdout(output):
+                result = main(["store", "set-pickup", "metro", "274", "--postal-code", "G0L 3E0", "--json"])
+        self.assertEqual(result, 0)
+        self.assertEqual(json.loads(output.getvalue()), {
+            "store_id": "274", "store_name": "Metro Plouffe Waterloo", "store_changed": True
+        })
+        self.assertEqual(adapter.calls, [
+            ("find_stores", "G0L 3E0"),
+            ("set_pickup_store", "274", "G0L 3E0"),
+        ])
+
+    def test_set_pickup_help_warns_about_cart_wide_effects(self):
+        output = StringIO()
+        with redirect_stdout(output):
+            with self.assertRaises(SystemExit) as raised:
+                main(["store", "set-pickup", "--help"])
+        self.assertEqual(raised.exception.code, 0)
+        self.assertIn("whole cart", output.getvalue())
+        self.assertIn("prices", output.getvalue())
+        self.assertIn("timeslot", output.getvalue())
+
     def test_cart_add_dispatches_fake_adapter_and_prints_human_result(self):
         output = StringIO()
 

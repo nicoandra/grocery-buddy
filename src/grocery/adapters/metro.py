@@ -17,6 +17,7 @@ from grocery.models import CartLine, Product
 _LANGUAGE = "fr"
 _SEARCH_LIMIT = 3
 _PRODUCT_CODE = re.compile(r"\d{1,14}\Z")
+_STORE_ID = re.compile(r"\d{1,8}\Z")
 _SIZE = re.compile(r"\s*(\d+(?:[.,]\d+)?)\s*(g|kg|ml|l)\s*\Z", re.IGNORECASE)
 _UNIT_PRICE = re.compile(
     r"\s*(\d+(?:[.,]\d+)?)\s*\$\s*/\s*((?:\d+(?:[.,]\d+)?\s*)?(?:g|kg|ml|l))\s*\Z",
@@ -51,6 +52,16 @@ def _code(value: object) -> str:
         return value
     raise UnsupportedOperation("Metro requires the exact numeric product code returned by search")
 
+
+def _store_id(value: object) -> str:
+    if isinstance(value, str) and _STORE_ID.fullmatch(value):
+        return value
+    raise UnsupportedOperation("Metro requires the exact numeric store id returned by find_stores")
+
+def _postal_code(value: object) -> str:
+    if isinstance(value, str) and value.strip():
+        return value.strip()
+    raise UnsupportedOperation("Metro pickup-store lookup requires a Canadian postal code")
 
 def _text(value: object) -> str | None:
     return value.strip() if isinstance(value, str) and value.strip() else None
@@ -246,6 +257,44 @@ class MetroAdapter:
             raise UnsupportedOperation("Metro product search requires a non-empty query")
         response = _call_tool("quick_search", {"query": query, "language": _LANGUAGE})
         return _search_products(response)
+
+    def find_stores(self, postal_code: str) -> Mapping[str, object]:
+        postal_code = _postal_code(postal_code)
+        response = _call_tool("find_stores", {"postal_code": postal_code, "language": _LANGUAGE})
+        result_postal_code = _text(response.get("postal_code"))
+        stores = _sequence(response.get("stores"), "store list")
+        if result_postal_code is None:
+            raise UnsupportedOperation("Metro MCP returned a store list without a postal code")
+
+        candidates = []
+        for value in stores:
+            data = _mapping(value, "store")
+            store_id = _store_id(data.get("store_id"))
+            name = _text(data.get("name"))
+            if name is None:
+                raise UnsupportedOperation("Metro MCP returned a store without a name")
+            candidates.append({
+                "store_id": store_id,
+                "name": name,
+                "address": _text(data.get("address")),
+            })
+        return {"postal_code": result_postal_code, "stores": candidates}
+
+    def set_pickup_store(self, store_id: str, postal_code: str) -> Mapping[str, object]:
+        store_id = _store_id(store_id)
+        postal_code = _postal_code(postal_code)
+        response = _call_tool("set_pickup_store", {"store_id": store_id, "postal_code": postal_code})
+        if response.get("store_id") != store_id or response.get("store_changed") is not True:
+            raise UnsupportedOperation(
+                "Metro did not confirm the requested store change; inspect the dedicated cart and do not retry blindly"
+            )
+        return {
+            "store_id": store_id,
+            "store_name": _text(response.get("store_name")),
+            "service_type": _text(response.get("service_type")),
+            "store_changed": _boolean(response.get("store_changed")),
+            "timeslot": _text(response.get("timeslot")),
+        }
 
     def get_product(self, product_id: str) -> Product:
         raise UnsupportedOperation(

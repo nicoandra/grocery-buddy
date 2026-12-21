@@ -12,7 +12,7 @@ dependencies = []
 [project.optional-dependencies]
 metro = [
     "mcp==2.3.0",
-    "metro-inc-mcp @ git+https://github.com/Wingjam/metro-inc-mcp.git@49e081dd6022dc544549af6217c9a65017fc44fc",
+    "metro-inc-mcp[login] @ git+https://github.com/Wingjam/metro-inc-mcp.git@49e081dd6022dc544549af6217c9a65017fc44fc",
 ]
 
 [project.scripts]

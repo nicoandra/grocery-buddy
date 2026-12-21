@@ -65,6 +65,25 @@ def _parser() -> argparse.ArgumentParser:
     cart_remove.add_argument("product_id")
     _add_json_option(cart_remove)
 
+    store = commands.add_parser("store", help="find or set a Metro pickup store")
+    store_commands = store.add_subparsers(dest="store_command", required=True)
+    store_find = store_commands.add_parser("find", help="find nearby Metro pickup stores")
+    store_find.add_argument("store", choices=("metro",))
+    store_find.add_argument("--postal-code", required=True, help="Canadian postal code for the store search")
+    _add_json_option(store_find)
+    store_set = store_commands.add_parser(
+        "set-pickup",
+        help="set Metro pickup store (affects whole cart, may change prices, removes any booked timeslot)",
+        description=(
+            "Changes the pickup store for the whole cart; assortment and prices may change, and any booked "
+            "timeslot will be removed. This command does not book a timeslot."
+        ),
+    )
+    store_set.add_argument("store", choices=("metro",))
+    store_set.add_argument("store_id", help="exact store ID returned by `grocery store find`")
+    store_set.add_argument("--postal-code", required=True, help="Canadian postal code used to find the store")
+    _add_json_option(store_set)
+
     verify = commands.add_parser("verify", help="request adapter verification")
     verify.add_argument("--store", choices=STORES)
     _add_json_option(verify)
@@ -91,7 +110,16 @@ def _combined(
     return results, failed
 
 
+def _store_dispatch(args: argparse.Namespace) -> Any:
+    adapter = get_adapter(args.store)
+    if args.store_command == "find":
+        return adapter.find_stores(args.postal_code)
+    return adapter.set_pickup_store(args.store_id, args.postal_code)
+
 def _dispatch(args: argparse.Namespace) -> tuple[Any, bool]:
+    if args.command == "store":
+        return _store_dispatch(args), False
+
     if args.command == "search":
         if args.store:
             return get_adapter(args.store).search(args.query), False

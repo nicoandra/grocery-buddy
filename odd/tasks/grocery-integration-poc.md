@@ -252,6 +252,11 @@ Conclude with a recommendation for each merchant:
 
 The ideal outcome is that the user can clone or open the repository, run a couple of commands, search both merchants for tomatoes, inspect real prices, add selected products to isolated merchant carts, and open those carts in a browser. A partially successful implementation with verified evidence and clearly documented blockers is preferable to a supposedly complete implementation containing assumptions, mocks, or unverified functionality.
 
+### S11 — Metro pickup-store CLI flow
+
+The user asked: “I'd like to try using the `(find_stores, then         server.py:453
+                             set_pickup_store)` flow, are those available from the CLI?” The user selected: “Add the CLI store flow” — “Add structured store discovery plus an explicit set-store command; show candidate Waterloo locations and wait for your selection before changing cart context.”
+
 ## Tasks
 
 ### T1 — Shared contract and CLI
@@ -265,13 +270,14 @@ Implements the shared product representation, CLI, test harness, and feasibility
 
 ### T2 — Metro adapter
 
-Implement and verify the Metro workstream independently against the capability matrix and safe cart/session requirements, integrating the selected `Wingjam/metro-inc-mcp` candidate through structured MCP calls for the local CLI. Record evidence and limitations rather than inferring success from source or documentation. Offline implementation may proceed; live authenticated/cart validation is waiting on T6.
+Implement and verify the Metro workstream independently against the capability matrix and safe cart/session requirements, integrating the selected `Wingjam/metro-inc-mcp` candidate through structured MCP calls for the local CLI. Expose read-only pickup-store discovery and an explicit store-selection flow; record evidence and limitations rather than inferring success from source or documentation. The dedicated account and isolated test cart are provisioned; live validation also requires the local cookie-path/SHA-256 guard.
 
-- **Specs:** S3, S5, S7, S8, S9
+- **Specs:** S3, S5, S7, S8, S9, S11
 - **route:** metro
-- **status:** blocked
-- **blocker:** Live authenticated/cart validation is waiting on T6 because no dedicated Metro test session is provisioned. Preserve `cb2fb51` as the existing fail-closed baseline; stop on any challenge or denial.
-- **commit:** `cb2fb51` (fail-closed baseline); `0fdf60e` (structured MCP client); `545283e` (session fingerprint and isolated startup); `3b85dcf` (malformed-fingerprint regression). Offline implementation and review are complete; live auth/cart validation remains blocked by T6.
+- **status:** in_progress
+- **live evidence:** User-run `.venv/bin/grocery cart list metro --json` succeeded and returned three structured cart lines; the user later confirmed code `4022` is absent. One add attempt returned HTTP 409 because no pickup store/delivery address was set. User reports website store/time selection did not work. The new store commands have mocked offline coverage only; no live store-selection call has run. Metro's official listing confirms the target address, 4615 Rue Foster, Waterloo, Québec, has public postal code `J0E 2N0`.
+- **blocker:** Offline implementation and tests are complete; full suite and sibling-command differential pass. For live validation, run `store find` with `J0E 2N0` and a fresh local hash, then wait for the user to choose the exact Waterloo store ID before calling `set_pickup_store`. Upstream says this changes the store for the whole cart, may change prices, and removes any booked timeslot. After explicit store selection, verify `4022` remains absent and recompute the local SHA-256 before one add. Remove only after explicit add success; never retry an ambiguous mutation.
+- **commit:** `cb2fb51` (fail-closed baseline); `0fdf60e` (structured MCP client); `545283e` (session fingerprint and isolated startup); `3b85dcf` (malformed-fingerprint regression). T6 provisioning is done; read-only cart retrieval is verified; cart writes/removal/quantity and public search remain unverified.
 
 ### T3 — Chez Duff adapter
 
@@ -306,8 +312,8 @@ Wait for the user to provision and confirm the dedicated Metro test account/sess
 
 - **Specs:** S7, S10
 - **route:** user
-- **status:** blocked
-- **blocker:** No dedicated Metro test session is currently provisioned; no authenticated request or cart operation may occur until it is actually provisioned and confirmed.
+- **status:** done
+- **evidence:** User confirmed successful login to a dedicated Metro test account/session and an isolated test cart; no repository commit.
 
 ## Log
 
@@ -939,4 +945,64 @@ Research, implement, execute, verify, iterate and document.
 
 - Reconciled the T2 offline implementation, independent verification, native approval, and T6 blocker across `README.md`, `FEASIBILITY.md`, `verification/results.json`, and `PROGRESS.md`. Public no-login search (two 403s) is distinguished from authenticated cart validation (blocked on T6); no Metro capability was upgraded from mock evidence.
 - Final structural checks passed: `python -m json.tool verification/results.json`, `git diff --check`, and tracked secret-like path-name scan (no matches). The last complete suite passed 34 tests and 5 subtests before the test-only malformed-fingerprint regression; that targeted test and its independent recheck each passed (1 passed, 14 deselected, 4 subtests). No full-suite rerun was made after that test-only addition.
-- No Metro MCP tool call, live request, real cookie, login, or cart operation was performed. T4 is complete as an evidence/reporting task; T2 remains blocked for authenticated cart validation pending T6.
+- No Metro MCP tool call or cart operation was performed. T4 is complete as an evidence/reporting task; T2 remains blocked on local cookie-path/SHA-256 guard setup.
+
+### L21 — T6 dedicated session provisioned (2026-12-21)
+
+- User confirmed successful login to a dedicated Metro test account/session and an isolated test cart. No credentials or cookie contents were shared.
+- T6 is done. The local path/SHA-256 confirmation guard has not yet been set in the CLI environment, so no Metro MCP tool or cart operation has been run.
+- At the time of this log, T2 remained blocked pending local guard setup; the planned next check was read-only cart listing. Public no-login search remains unverified after the two 403 responses; do not repeat or bypass those routes.
+
+### L22 — Metro read-only cart listing (2026-12-21)
+
+- User reported `.venv/bin/grocery cart list metro --json` succeeded through authenticated MCP `view_cart`, returning three structured cart lines. Product names and identifiers are omitted here.
+- The upstream reported refreshing cookies in the dedicated cookie file. This changes file bytes and invalidates the previous SHA-256 confirmation; regenerate it locally before another invocation.
+- No cart write, search call, checkout, or purchase occurred. Add/remove/quantity are unverified. Preserve the non-empty cart unless the user authorizes a specific test.
+
+### L23 — Hold cart mutations for user direction (2026-12-21)
+
+- The live cart contains three existing lines (one returned quantity `1200`, not interpreted here). No mutation was authorized or performed.
+- T2 was blocked pending the user's choice to keep the cart read-only or authorize one bounded reversible add/remove test with a new product code. Recompute the local cookie SHA-256 before any further MCP call because the upstream refreshed the cookie file.
+
+### L24 — One cart test authorized (2026-12-21)
+
+- User authorized one reversible add/remove test against the isolated cart, conditional on using a new product code. The user has not supplied the code yet; no cart write has occurred.
+- Wait for the code, recompute the cookie-file hash locally, and do not issue remove unless add returns explicit success. No checkout, purchase, public search, or retries on ambiguous results.
+
+### L25 — Metro search stopped by stale guard (2026-12-21)
+
+- User-run combined CLI search for `raisins vertes` failed the Metro adapter's SHA-256 check before MCP startup; the error explicitly said no MCP process was started. No Metro search request or cart write occurred; the Duff branch returned independent catalog results.
+- The mismatch is expected after the previous authenticated cart call refreshed the cookie file. Recompute the SHA-256 locally before any authorized next MCP call; do not retry Metro MCP search to work around the earlier 403s.
+
+### L26 — Product code supplied for bounded cart test (2026-12-21)
+
+- User authorized one add/remove test and supplied Metro product code `4022`. No add command has yet run; the local cookie fingerprint is stale.
+- User must recompute the SHA-256 locally before another MCP call. Only if the cart still lacks `4022` and the intended pickup store is selected should one quantity-1 add be attempted. Only explicit add success permits one remove, with another local rehash after any cookie refresh. No search, checkout, purchase, or retry on ambiguous results.
+
+### L27 — Add blocked by missing pickup store (2026-12-21)
+
+- User-reported add tool error was HTTP 409: the cart has no store or delivery address; the upstream instructs choosing a pickup store (`find_stores`, then `set_pickup_store`) or setting it on the website. No add success was reported.
+- The project CLI did not expose store-selection tools. The user reports that setting the pickup store and time in the dedicated website did not work, confirmed code `4022` is absent, and asked to try the upstream `find_stores` then `set_pickup_store` flow. The selected CLI flow must keep discovery separate from changing cart context.
+- Pinned upstream source confirms `find_stores(postal_code, language=None)` is read-only and returns `StoreList(postal_code, stores[{store_id, name, address?}])`. `set_pickup_store(store_id, postal_code)` changes the store for the whole cart, may alter prices, and removes a booked timeslot. Do not set until the user chooses a returned store; recompute the local cookie hash before every MCP call.
+
+### L28 — Request CLI store-selection flow (2026-12-21)
+
+- User wrote: “4022 is not present. i tried setting the pickup store and time in the website, but it didn't seem to work. I'd like to try using the `(find_stores, then         server.py:453
+                             set_pickup_store)` flow, are those available from the CLI?”
+- User selected “Add the CLI store flow”: structured store discovery plus an explicit set-store command, showing Waterloo candidates and waiting for the user's selection before changing cart context.
+
+### L29 — Metro store-flow implementation checks (2026-12-21)
+
+- RED: four focused tests failed before the adapter/CLI methods existed; no MCP process was started. After implementation, two tests passed and two failed only because the expected error-text case differed; the wording was corrected.
+- GREEN: the four new store-flow tests plus `test_set_pickup_store_rejects_changed_cookie_before_client_creation` — 5 passed. The changed-cookie test confirms the set call fails before MCP client creation or tool invocation.
+- Full suite: `.venv/bin/python -m pytest -q` — 40 passed, 9 subtests passed. Differential check compared these 13 `cli.main` argv forms against base `HEAD` `0058238`: `search tomates --store metro --json`; `search tomates --json`; `search tomates --store metro`; `product metro p-1 --json`; `cart list metro --json`; `cart add metro p-1 --qty 2 --json`; `cart remove metro p-1 --json`; `verify --store metro --json`; `verify --json`; `search --help`; `product --help`; `cart --help`; `verify --help`. Stdout, stderr, and exit code matched for all. The comparison preceded only the later test-only guard regression; production CLI code did not change after it. No live Metro store call or mutation was made.
+
+### L30 — Independent verification and target postal code (2026-12-21)
+
+- Independent `gentle-ai-verify` on the isolated candidate over baseline `0058238` returned S11 **MET**. Its full suite passed 40 tests and 9 subtests; the pickup help check passed; the stale-fingerprint test proved the set path stops before MCP client creation/tool invocation. It also confirmed the 13 existing CLI invocation results matched baseline. No live MCP call was made.
+- The official Metro listing at `https://www.metro.ca/trouver-une-epicerie/22` identifies Marché Plouffe Waterloo at 4615 Rue Foster, Waterloo, Québec, postal code `J0E 2N0`. Use this public store postal code for read-only store discovery; it is not user location data.
+
+### L31 — R3-001 fail-closed correction (2026-12-21)
+
+- Require a matching store ID and explicit `store_changed is True`; false or missing confirmation now errors and warns to inspect the dedicated cart without blindly retrying.
+- RED/GREEN: false and missing confirmation subtests failed before the fix and pass after it. Five focused tests and the full suite passed: 40 tests, 11 subtests. No live MCP call.
