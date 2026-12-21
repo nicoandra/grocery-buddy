@@ -53,7 +53,7 @@ Use null for unavailable information; do not fabricate missing values. Account f
 
 ### S3 — Metro investigation and adapter
 
-Treat https://github.com/Wingjam/metro-inc-mcp as an unverified lead. Investigate repository availability and maintenance status, license, existing functionality, authentication requirements, product search, store selection, product details, shopping-cart management, session persistence, and whether the same cart is accessible through the regular merchant website. Prefer reusing an existing working implementation over reinventing it. Verify experimentally; do not assume documentation describes current functionality.
+Treat https://github.com/Wingjam/metro-inc-mcp as the selected candidate for integration through structured MCP calls from the local CLI. Investigate repository availability and maintenance status, license, existing functionality, authentication requirements, product search, store selection, product details, shopping-cart management, session persistence, and whether the same cart is accessible through the regular merchant website. The upstream `curl_cffi` Chrome/TLS impersonation transport is authorized only with a dedicated Metro test account/session and isolated test cart, after that session is actually provisioned and confirmed. Stop on any challenge or denial; do not use a personal cart or proceed to checkout/payment. Verify experimentally; do not assume documentation describes current functionality.
 
 Implement and independently verify the Metro integration against the acceptance matrix in S5, including cart/session behavior in S7.
 
@@ -168,9 +168,9 @@ The key objective is determining how products can be transferred into a cart sub
 
 Prefer the simplest reliable implementation. Avoid a browser extension unless other approaches are insufficient; if required, a minimal proof of concept is acceptable and a complete extension UI is out of scope. Explicitly report whether each approach preserves existing cart contents.
 
-Authorized actions are public product searches, retrieval of public product information, creation of isolated anonymous test shopping carts, adding/modifying/removing products within isolated test carts, testing whether those carts can be opened in a browser, use of a dedicated test browser profile if explicitly provided, installation of project-local dependencies, and creation of local files and local Git commits.
+Authorized actions are public product searches, retrieval of public product information, creation of isolated anonymous test shopping carts, adding/modifying/removing products within isolated test carts, testing whether those carts can be opened in a browser, use of a dedicated test browser profile if explicitly provided, installation of project-local dependencies, and creation of local files and local Git commits. The upstream `curl_cffi` Chrome/TLS impersonation transport is authorized only with a dedicated Metro test account/session and isolated test cart, after that session is actually provisioned and confirmed. No authenticated request or cart operation may occur before then.
 
-Do not modify an existing personal shopping cart unless a dedicated test session has explicitly been provided. Never place an order, proceed through payment, submit checkout, reserve a pickup slot, submit payment information, create merchant accounts, modify account settings, access unrelated browser profiles, extract credentials from the operating system or browser, attempt to bypass CAPTCHA/MFA/access controls, commit authentication cookies/tokens/credentials, or publish/push code to remote repositories.
+Do not modify an existing personal shopping cart unless the dedicated test session has explicitly been provided. Never place an order, proceed through payment, submit checkout, reserve a pickup slot, submit payment information, create merchant accounts, modify account settings, access unrelated browser profiles, extract or disclose credentials from the operating system or browser, or commit authentication cookies/tokens/credentials. Stop immediately on any CAPTCHA, MFA, access-control challenge, or denial; do not retry through another route or attempt to bypass the control. Do not publish/push code to remote repositories.
 
 If authentication is necessary and unavailable, document the exact prerequisite and implement a reproducible procedure the user can execute later. Continue with other tasks. Clearly distinguish anonymous cart functionality, authenticated cart functionality, a cart created in an isolated HTTP session, and a cart actually accessible to the user in a regular browser. A successful HTTP response does not necessarily prove successful cart transfer; do not conflate these capabilities.
 
@@ -265,13 +265,13 @@ Implements the shared product representation, CLI, test harness, and feasibility
 
 ### T2 — Metro adapter
 
-Investigate the Metro MCP lead and implement/verify the Metro workstream independently against the capability matrix and safe cart/session requirements. Record evidence and limitations rather than inferring success from source or documentation.
+Implement and verify the Metro workstream independently against the capability matrix and safe cart/session requirements, integrating the selected `Wingjam/metro-inc-mcp` candidate through structured MCP calls for the local CLI. Record evidence and limitations rather than inferring success from source or documentation. Offline implementation may proceed; live authenticated/cart validation is waiting on T6.
 
 - **Specs:** S3, S5, S7, S8, S9
 - **route:** metro
-- **status:** blocked
-- **blocker:** Both upstream-documented no-login search routes returned HTTP 403 to ordinary stdlib HTTP; next step requires a merchant-supported public route or an explicitly authorized dedicated test session. Do not use upstream Chrome/TLS impersonation or bypass access controls.
-- **commit:** cb2fb51
+- **status:** in_progress
+- **blocker:** Live authenticated/cart validation is waiting on T6 because no dedicated Metro test session is provisioned. Preserve `cb2fb51` as the existing fail-closed baseline; stop on any challenge or denial.
+- **commit:** cb2fb51 (fail-closed baseline); new MCP implementation commit: pending
 
 ### T3 — Chez Duff adapter
 
@@ -288,7 +288,7 @@ Integrate both adapters and the shared CLI, run the final verification and safet
 
 - **Specs:** S1, S5, S7, S8, S9, S10
 - **route:** integration-verification
-- **status:** done
+- **status:** pending
 - **commit:** 68a3b5d
 
 ### T5 — Isolate shared CLI tests from live adapters
@@ -299,6 +299,15 @@ Make the shared “missing adapter returns a useful nonzero error” test determ
 - **route:** offline-cli-test
 - **status:** done
 - **commit:** ec43c3a
+
+### T6 — Provision dedicated Metro test session
+
+Wait for the user to provision and confirm the dedicated Metro test account/session for the isolated POC. This blocks live authenticated requests and cart validation only; offline MCP implementation and local verification may proceed.
+
+- **Specs:** S7, S10
+- **route:** user
+- **status:** blocked
+- **blocker:** No dedicated Metro test session is currently provisioned; no authenticated request or cart operation may occur until it is actually provisioned and confirmed.
 
 ## Log
 
@@ -883,3 +892,24 @@ Research, implement, execute, verify, iterate and document.
 - Parent reran `.venv/bin/python -m pytest -q`: 27 passed, 3 subtests passed in 0.14s. The T4 writer separately observed 27 passed plus 3 subtests, valid `verification/results.json`, clean `git diff --check`, no tracked secret/credential path-name matches via `git ls-files` (no secret contents read), and CLI help checks passed without merchant calls. Parent read back README, FEASIBILITY, `verification/results.json`, and PROGRESS; the matrix contains 18 capabilities per merchant with evidence and conservative statuses.
 - T4 committed docs only as `68a3b5d`; no source behavior changed. Native assessment of cumulative candidate `68a3b5d` from base `462398c90ed5d031b48aaf193c39cb174f63e024`: `rddLine=on`, `nativeRisk=medium` because of `.gitignore` executable change, `reviewDue=false`, `reviewDueReason=under_budget`, no independent verifier. No ordinary review was started because native said it was not due. **Task Size Risk: none**, distinct from `nativeRisk`.
 - T4 is complete; T2 remains blocked.
+
+### L14 — Metro MCP POC scope update
+
+- **Exact user request:** `i'd like to get to a METRO MCP working POC`
+- **UI selections:** `Isolated test POC` (authorize the upstream `curl_cffi` Chrome/TLS impersonation only with a dedicated test account/session and isolated test cart; no personal cart or checkout) and `Yes, dedicated test session` (the user can arrange one).
+- No dedicated Metro test session is currently provisioned. No authenticated request or cart operation may occur until the dedicated session is actually provisioned and confirmed. Do not bypass CAPTCHA, MFA, or other access controls; stop immediately on a challenge or denial. No personal cart, checkout/payment, or credential disclosure.
+- T2 is reopened as `in_progress` to implement the selected Metro MCP candidate through structured MCP calls for the local CLI; `cb2fb51` remains the fail-closed baseline and the new MCP implementation commit is pending. T4 is now `pending` because final integration and evidence depend on the reopened T2. T6 blocks only live authenticated/cart validation, not offline implementation.
+
+### L15 — Metro MCP source and SDK research
+
+- A read-only explorer pass pinned upstream `main` to `49e081dd6022dc544549af6217c9a65017fc44fc` ([commit](https://github.com/Wingjam/metro-inc-mcp/tree/49e081dd6022dc544549af6217c9a65017fc44fc)). At that revision, [`__main__.py`](https://github.com/Wingjam/metro-inc-mcp/blob/49e081dd6022dc544549af6217c9a65017fc44fc/src/metro_inc_mcp/__main__.py) dispatches to server `run()`, and [`server.py`](https://github.com/Wingjam/metro-inc-mcp/blob/49e081dd6022dc544549af6217c9a65017fc44fc/src/metro_inc_mcp/server.py) uses stdio. Pydantic-backed tools in [`catalog.py`](https://github.com/Wingjam/metro-inc-mcp/blob/49e081dd6022dc544549af6217c9a65017fc44fc/src/metro_inc_mcp/catalog.py) include `quick_search(query, language?)` → `{query, language, total?, suggestions, products}` and `search_products(query, page=1, language?)` → `{query, language, page, total?, products}`. Search Product fields include code, name, brand, size, prices, URL, and sale/weight/quantity metadata. No product-detail-by-ID tool was found.
+- [`cart.py`](https://github.com/Wingjam/metro-inc-mcp/blob/49e081dd6022dc544549af6217c9a65017fc44fc/src/metro_inc_mcp/cart.py) exposes authenticated `view_cart`, `add_to_cart(items)`, `update_cart_quantity`, `remove_from_cart`, and `clear_cart` tools; cart calls require Moi ID cookies. The official [Python SDK documentation](https://modelcontextprotocol.github.io/python-sdk/) describes structured stdio `Client`/`StdioServerParameters`, making typed tool-call mapping feasible without a free-form LLM prompt.
+- This is source/schema evidence only, not live verification. The earlier statement that no MCP process was used is corrected in L16: the later probe likely started stdio. No authenticated request or cart operation was observed. T6's dedicated test session remains unavailable.
+
+### L16 — Metro MCP startup probe and offline verification (2026-12-21)
+
+- The first `.venv/bin/metro-inc-mcp --help` probe, with `METRO_BANNER` unset, failed during `Settings.from_env()` before server startup. The second, with `METRO_BANNER=metro`, exited 0 with no output. In the pinned source, `__main__.py:4-14` handles only `login`; other invocations call `server.run()`, and `server.py:360-363` runs `mcp.run("stdio")`. Thus the second probe entered the stdio-server code path; the output does not establish runtime duration or whether any tool ran.
+- Pinned source shows startup resolves the cookie-file path but does not read cookie contents; authentication reads the file only when requested. Catalog requests are tool-triggered, not part of startup. No tool invocation or live Metro request is evidenced; no login or cart action was observed.
+- The full offline suite now passes `.venv/bin/python -m pytest -q`: 32 tests and 5 subtests. The latest Metro-focused suite passed 12 tests and 2 subtests; `verification/results.json` validation and `git diff --check` passed.
+- `tests/test_cli.py` now patches `grocery.cli.get_adapter` locally instead of registering a fake adapter globally. This changed the candidate after the prior native review/acknowledgement, so a fresh native assessment is required before closure.
+- T2's offline implementation is ready for a work-unit commit, but the commit/task-status transition remains pending. Live Metro search/cart verification remains blocked by T6.

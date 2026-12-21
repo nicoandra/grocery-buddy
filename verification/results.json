@@ -1,20 +1,20 @@
 {
   "schema_version": 1,
-  "scope": "T4 reconciliation of task-log evidence; statuses apply to the observed POC paths, not untested merchant-wide capabilities",
+  "scope": "T4 evidence reconciliation plus T2 offline MCP implementation; capability statuses still require merchant evidence and do not infer live success from fixtures",
   "status_values": ["PASS", "PARTIAL", "BLOCKED", "FAIL", "UNKNOWN"],
   "merchants": {
     "metro": {
       "capabilities": [
-        {"id": "01", "name": "Keyword search", "status": "BLOCKED", "evidence": "L9-L10: ordinary stdlib requests to documented no-login search_products (full-search GET) and quick_search (autocomplete POST) each returned HTTP 403; no product result. This blocks the POC route, not Metro merchant-wide."},
+        {"id": "01", "name": "Keyword search", "status": "BLOCKED", "evidence": "L9-L10: ordinary stdlib requests to documented no-login search_products (full-search GET) and quick_search (autocomplete POST) each returned HTTP 403; no product result. T2 maps structured quick_search through a pinned MCP client, but only mocked offline tests ran. A later `metro-inc-mcp --help` probe with METRO_BANNER=metro exited 0 with no output; source indicates it likely started stdio, while startup itself does not read cookie contents or contact Metro. The output does not establish duration or whether a tool ran, and no live result is evidenced. This remains blocked for live POC proof, not Metro merchant-wide."},
         {"id": "02", "name": "Stable product or variant identifiers", "status": "UNKNOWN", "evidence": "L4, L9-L10: no live product result or product-detail response from which to confirm an ID."},
         {"id": "03", "name": "Product images", "status": "UNKNOWN", "evidence": "L4, L9-L10: no live Metro product result or image URL was observed."},
         {"id": "04", "name": "Current CAD prices", "status": "UNKNOWN", "evidence": "L4, L9-L10: no live Metro product price was observed."},
         {"id": "05", "name": "Package quantity and unit", "status": "UNKNOWN", "evidence": "L4: no live package quantity/unit was observed; values are not inferred from source or fixtures."},
         {"id": "06", "name": "Product availability", "status": "UNKNOWN", "evidence": "L4, L9-L10: no live Metro product availability was observed."},
-        {"id": "07", "name": "Add to cart", "status": "BLOCKED", "evidence": "L9-L10: no dedicated test session was provided and no Metro cart write was attempted; cart methods remain unavailable for this POC without such a session."},
+        {"id": "07", "name": "Add to cart", "status": "BLOCKED", "evidence": "No dedicated test session was provided and no Metro cart write was attempted. The structured upstream add method is mock-tested only and fails closed unless METRO_TEST_SESSION_CONFIRMED_FOR resolves to the same explicit cookie path; no live mutation was tested pending T6."},
         {"id": "08", "name": "Preserve existing cart contents", "status": "UNKNOWN", "evidence": "L9-L10: no Metro cart write or preservation test was performed."},
         {"id": "09", "name": "Browser-accessible cart", "status": "UNKNOWN", "evidence": "L9-L10: no Metro cart was created or checked in a browser."},
-        {"id": "10", "name": "Remove test product and restore cart", "status": "BLOCKED", "evidence": "L9-L10: no dedicated test session was available; no Metro remove/restore action was attempted."},
+        {"id": "10", "name": "Remove test product and restore cart", "status": "BLOCKED", "evidence": "No dedicated test session was available; no Metro remove/restore action was attempted. The offline structured remove mapping does not establish live cart behavior."},
         {"id": "11", "name": "Retrieve cart contents", "status": "BLOCKED", "evidence": "L4, L9-L10: authenticated cart tools are described as requiring Moi ID cookies; no dedicated test session was available and cart access was not tested."},
         {"id": "12", "name": "Change product quantity", "status": "BLOCKED", "evidence": "L4, L9-L10: no dedicated test session was available and no Metro quantity operation was attempted."},
         {"id": "13", "name": "Direct product URL", "status": "UNKNOWN", "evidence": "L4, L9-L10: no live Metro product response was available to confirm a direct URL."},
@@ -22,7 +22,7 @@
         {"id": "15", "name": "Authentication requirements", "status": "PARTIAL", "evidence": "L4: upstream source/docs describe interactive login and Moi ID cookies for authenticated cart tools; no live login or authenticated behavior was tested."},
         {"id": "16", "name": "Store-specific pricing requirements", "status": "PARTIAL", "evidence": "L4: source/docs describe one METRO_BANNER per instance; Waterloo-specific pricing or store selection was not verified live."},
         {"id": "17", "name": "Session persistence requirements", "status": "PARTIAL", "evidence": "L4: source/docs describe sessions that may expire after roughly 30-45 minutes idle; no live session persistence test was performed."},
-        {"id": "18", "name": "MCP availability and usefulness", "status": "PARTIAL", "evidence": "L4: public, non-archived, MIT-licensed upstream MCP documents search/cart tools. L9-L10: its two documented no-login routes returned 403; live usefulness and authenticated cart behavior remain unverified."}
+        {"id": "18", "name": "MCP availability and usefulness", "status": "PARTIAL", "evidence": "L4/L15 identify the public MIT upstream and its structured search/cart tools. The adapter now uses the upstream commit 49e081dd6022dc544549af6217c9a65017fc44fc and official MCP SDK v2.3.0 in an optional extra; mock-only offline tests cover calls. L9-L10: the two prior no-login routes returned 403; live MCP usefulness and authenticated cart behavior remain unverified pending T6."}
       ]
     },
     "duff": {

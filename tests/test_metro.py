@@ -1,150 +1,267 @@
-import json
+import os
 import sys
+import types
+from contextlib import contextmanager
+from pathlib import Path
 from unittest import TestCase
 from unittest.mock import patch
 
-import grocery.adapters as adapter_registry
-from grocery.adapters import UnsupportedOperation, get_adapter
-from grocery.models import Product
+from grocery.adapters import UnsupportedOperation
+from grocery.adapters.metro import MetroAdapter
+from grocery.models import CartLine, Product
 
 
-class JsonResponse:
-    def __init__(self, payload):
-        self.payload = payload
-
-    def __enter__(self):
-        return self
-
-    def __exit__(self, exc_type, exc_value, traceback):
-        return False
-
-    def read(self):
-        return json.dumps(self.payload).encode()
+_TEST_COOKIE_FILE = "/dedicated-test/metro-cookies.json"
 
 
-class HtmlResponse(JsonResponse):
-    def read(self):
-        return self.payload.encode()
+class ToolResult:
+    def __init__(self, structured_content=None, is_error=False):
+        self.structured_content = structured_content
+        self.is_error = is_error
+
+
+@contextmanager
+def mock_mcp(
+    result=None,
+    *,
+    cookie_path=_TEST_COOKIE_FILE,
+    confirmed_cookie_path=None,
+    path_is_file=True,
+    call_error=None,
+):
+    state = {"parameters": [], "calls": [], "lifecycle": []}
+
+    class StdioServerParameters:
+        def __init__(self, *, command, args, env):
+            self.command = command
+            self.args = args
+            self.env = env
+            state["parameters"].append(self)
+
+    class Client:
+        def __init__(self, parameters):
+            self.parameters = parameters
+
+        async def __aenter__(self):
+            state["lifecycle"].append("entered")
+            return self
+
+        async def __aexit__(self, exc_type, exc_value, traceback):
+            state["lifecycle"].append("exited")
+            return False
+
+        async def call_tool(self, name, arguments):
+            state["calls"].append((name, arguments))
+            if call_error:
+                raise call_error
+            return result
+
+    sdk = types.ModuleType("mcp")
+    sdk.Client = Client
+    sdk.StdioServerParameters = StdioServerParameters
+    if confirmed_cookie_path is None:
+        confirmed_cookie_path = cookie_path
+    environment = {
+        "METRO_COOKIES_FILE": cookie_path,
+        "METRO_TEST_SESSION_CONFIRMED_FOR": confirmed_cookie_path,
+    }
+    with (
+        patch.dict(sys.modules, {"mcp": sdk}),
+        patch.dict(os.environ, environment),
+        patch.object(Path, "is_file", return_value=path_is_file),
+        patch("grocery.adapters.metro.urlopen", side_effect=AssertionError("live Metro request forbidden"), create=True),
+    ):
+        yield state
 
 
 class MetroAdapterTests(TestCase):
-    @classmethod
-    def setUpClass(cls):
-        previous = adapter_registry._registry.pop("metro", None)
-        try:
-            module_name = "grocery.adapters.metro"
-            if module_name in sys.modules:
-                cls.adapter = sys.modules[module_name].metro_adapter
-                adapter_registry._registry["metro"] = cls.adapter
-            else:
-                cls.adapter = get_adapter("metro")
-        finally:
-            adapter_registry._registry.pop("metro", None)
-            if previous is not None:
-                adapter_registry._registry["metro"] = previous
+    def setUp(self):
+        self.adapter = MetroAdapter()
 
-    def test_search_uses_upstream_autocomplete_post_and_parses_its_product_tile_shape(self):
-        html = '''
-        <main>
-          <span>Produits (1)</span>
-          <div class="default-product-tile" data-product-code="012345678901"
-               data-product-name="Tomates Roma" data-product-brand="Metro"
-               data-is-weighted="false">
-            <span class="head__unit-details">454 g</span>
-            <span class="pricing__sale-price">4,99 $ch.</span>
-            <span class="pricing__before-price">5,99 $ch.</span>
-            <span class="pricing__secondary-price">1,10 $ /100 g</span>
-            <a class="product-details-link" href="/epicerie-en-ligne/p/012345678901">Details</a>
-          </div>
-        </main>
-        '''
-        with patch(
-            "grocery.adapters.metro.urlopen",
-            return_value=HtmlResponse(html),
-        ) as request:
-            products = self.adapter.search("tomates")
+    def test_search_uses_structured_quick_search_and_maps_explicit_fields(self):
+        products = [
+            {
+                "code": "001234567890",
+                "name": "Tomates Roma",
+                "brand": "Metro",
+                "size": "454 g",
+                "price": "4.99",
+                "regular_price": "5.99",
+                "on_sale": True,
+                "unit_price": "1,10 $ /100 g",
+                "url": "https://www.metro.ca/p/001234567890",
+            },
+            {"code": "000000000002", "name": "Produit deux"},
+            {"code": "000000000003", "name": "Produit trois"},
+            {"code": "000000000004", "name": "Produit quatre"},
+        ]
+        response = ToolResult({"query": "tomates", "language": "fr", "total": 4, "suggestions": [], "products": products})
 
+        with mock_mcp(response) as mcp:
+            found = self.adapter.search("tomates")
+
+        self.assertEqual(mcp["calls"], [("quick_search", {"query": "tomates", "language": "fr"})])
+        self.assertEqual(mcp["lifecycle"], ["entered", "exited"])
+        self.assertEqual(len(found), 3)
         self.assertEqual(
-            products,
-            [
-                Product(
-                    store="metro",
-                    external_id="012345678901",
-                    name="Tomates Roma",
-                    url="https://www.metro.ca/epicerie-en-ligne/p/012345678901",
-                    price=4.99,
-                    regular_price=5.99,
-                    package_quantity=454,
-                    package_unit="g",
-                    on_sale=True,
-                )
-            ],
+            found[0],
+            Product(
+                store="metro",
+                external_id="001234567890",
+                name="Tomates Roma",
+                url="https://www.metro.ca/p/001234567890",
+                price=4.99,
+                regular_price=5.99,
+                currency="CAD",
+                package_quantity=454,
+                package_unit="g",
+                unit_price=1.1,
+                unit_price_unit="100 g",
+                on_sale=True,
+            ),
         )
-        http_request = request.call_args.args[0]
-        self.assertEqual(
-            http_request.full_url,
-            "https://www.metro.ca/autocompleteSearchProducts?freeText=tomates&tabletMobile=false&previousSuggestion=",
-        )
-        self.assertEqual(http_request.get_method(), "POST")
-        self.assertEqual(http_request.get_header("Accept-language"), "fr")
-        self.assertEqual(http_request.get_header("Accept"), "*/*")
-        self.assertEqual(http_request.get_header("Content-type"), "application/json")
-        self.assertEqual(http_request.get_header("X-requested-with"), "XMLHttpRequest")
+        parameters = mcp["parameters"][0]
+        self.assertEqual(parameters.args, ["-m", "metro_inc_mcp"])
+        self.assertEqual(parameters.env, {
+            "METRO_COOKIES_FILE": _TEST_COOKIE_FILE,
+            "METRO_BANNER": "metro",
+            "METRO_LANGUAGE": "fr",
+        })
+        self.assertNotIn("METRO_IMPERSONATE", parameters.env)
 
-    def test_lazy_registration_and_unrecognized_document_fail_closed(self):
-        payload = {
+    def test_unknown_and_weighted_product_fields_stay_null(self):
+        response = ToolResult({
+            "total": 2,
             "products": [
+                {"code": "4011", "name": "Pommes", "size": "approx. 1 kg", "is_weighted": True, "available": True},
+                {"code": "4012", "name": "Pommes", "size": "variable", "is_weighted": False},
+            ],
+        })
+        with mock_mcp(response):
+            found = self.adapter.search("pommes")
+
+        self.assertEqual(len(found), 2)
+        for product in found:
+            self.assertIsNone(product.package_quantity)
+            self.assertIsNone(product.package_unit)
+            self.assertIsNone(product.available)
+            self.assertIsNone(product.image_url)
+            self.assertIsNone(product.description)
+            self.assertIsNone(product.retrieved_at)
+
+    def test_empty_search_requires_explicit_zero_and_rejects_ambiguous_content(self):
+        with mock_mcp(ToolResult({"total": 0, "products": []})):
+            self.assertEqual(self.adapter.search("tomates"), [])
+        with mock_mcp(ToolResult(None)):
+            with self.assertRaisesRegex(UnsupportedOperation, "structured"):
+                self.adapter.search("tomates")
+
+    def test_missing_or_unsafe_cookie_path_fails_before_client_creation(self):
+        default_path = str(Path.home() / ".metro-inc-mcp" / "moiid-cookies.json")
+        cases = (("", True), (_TEST_COOKIE_FILE, False), (default_path, True))
+        for cookie_path, path_is_file in cases:
+            with mock_mcp(ToolResult({"total": 0, "products": []}), cookie_path=cookie_path, path_is_file=path_is_file) as mcp:
+                with self.assertRaisesRegex(UnsupportedOperation, "cookie"):
+                    self.adapter.search("tomates")
+            self.assertEqual(mcp["parameters"], [])
+            self.assertEqual(mcp["lifecycle"], [])
+
+    def test_normalized_default_cookie_alias_fails_before_client_creation(self):
+        alias = "~/.metro-inc-mcp/unused/../moiid-cookies.json"
+        with mock_mcp(ToolResult({"total": 0, "products": []}), cookie_path=alias) as mcp:
+            with self.assertRaisesRegex(UnsupportedOperation, "upstream default cookie path"):
+                self.adapter.search("tomates")
+        self.assertEqual(mcp["parameters"], [])
+        self.assertEqual(mcp["lifecycle"], [])
+
+    def test_cookie_path_requires_explicit_path_bound_session_confirmation(self):
+        for confirmation in ("", "/other-test-session/metro-cookies.json"):
+            with self.subTest(confirmation=confirmation):
+                with mock_mcp(
+                    ToolResult({"total": 0, "products": []}),
+                    confirmed_cookie_path=confirmation,
+                ) as mcp:
+                    with self.assertRaisesRegex(UnsupportedOperation, "METRO_TEST_SESSION_CONFIRMED_FOR"):
+                        self.adapter.search("tomates")
+                self.assertEqual(mcp["parameters"], [])
+                self.assertEqual(mcp["lifecycle"], [])
+
+    def test_missing_optional_sdk_fails_without_starting_a_process(self):
+        with (
+            patch.dict(sys.modules, {"mcp": None}),
+            patch.dict(
+                os.environ,
                 {
-                    "id": "metro-123",
-                    "name": "Tomates rouges",
-                    "price": 3.49,
-                    "currency": "CAD",
-                    "available": True,
-                }
-            ]
-        }
-        with patch("grocery.adapters.metro.urlopen", return_value=JsonResponse(payload)):
-            with self.assertRaisesRegex(UnsupportedOperation, "no empty result inferred"):
+                    "METRO_COOKIES_FILE": _TEST_COOKIE_FILE,
+                    "METRO_TEST_SESSION_CONFIRMED_FOR": _TEST_COOKIE_FILE,
+                },
+            ),
+            patch.object(Path, "is_file", return_value=True),
+            patch("grocery.adapters.metro.urlopen", side_effect=AssertionError("live Metro request forbidden"), create=True),
+        ):
+            with self.assertRaisesRegex(UnsupportedOperation, "optional Metro dependencies"):
                 self.adapter.search("tomates")
 
-        self.assertEqual(self.adapter.store, "metro")
+    def test_cart_list_maps_structured_lines_without_inventing_package_data(self):
+        response = ToolResult({"lines": [{
+            "code": "000123",
+            "name": "Pommes en vrac",
+            "size": "approx. 1 kg",
+            "quantity": 2,
+            "price": "3.49",
+            "on_sale": False,
+            "approximate": True,
+            "available": False,
+        }]})
+        with mock_mcp(response) as mcp:
+            lines = self.adapter.list_cart()
 
-    def test_public_search_errors_are_not_reported_as_empty_results(self):
-        with patch(
-            "grocery.adapters.metro.urlopen",
-            side_effect=TimeoutError("timed out"),
-        ):
-            with self.assertRaisesRegex(UnsupportedOperation, "Metro.*search.*timed out"):
+        self.assertEqual(mcp["calls"], [("view_cart", {"language": "fr"})])
+        self.assertEqual(lines, [CartLine(
+            product=Product(store="metro", external_id="000123", name="Pommes en vrac", price=3.49,
+                            currency="CAD", available=False, on_sale=False),
+            quantity=2,
+        )])
+
+    def test_add_requires_an_exact_structured_success(self):
+        success = ToolResult({"added": [{
+            "code": "000123", "status": "success", "requested_quantity": 2,
+            "quantity_in_cart": 3, "available": True,
+        }], "warnings": []})
+        with mock_mcp(success) as mcp:
+            self.assertIsNone(self.adapter.add_to_cart("000123", 2))
+        self.assertEqual(mcp["calls"], [("add_to_cart", {"items": [{"product_code": "000123", "quantity": 2}]})])
+
+        partial_results = [
+            ToolResult({"added": [{"code": "000123", "status": "maxOrderQuantityExceeded", "requested_quantity": 2}]}),
+            ToolResult({"added": [{"code": "000123", "status": "success", "requested_quantity": 1}]}),
+            ToolResult({"added": [{"code": "000123", "status": "success", "requested_quantity": 2}], "warnings": ["out of stock"]}),
+            ToolResult(None),
+            ToolResult({"added": [{"code": "000123", "status": "success", "requested_quantity": 2}]}, is_error=True),
+        ]
+        for result in partial_results:
+            with mock_mcp(result):
+                with self.assertRaises(UnsupportedOperation):
+                    self.adapter.add_to_cart("000123", 2)
+
+    def test_remove_requires_structured_confirmation_and_uses_upstream_arguments(self):
+        with mock_mcp(ToolResult({"removed_code": "000123", "item_count": 0, "cart_empty": True})) as mcp:
+            self.assertIsNone(self.adapter.remove_from_cart("000123"))
+        self.assertEqual(mcp["calls"], [("remove_from_cart", {"product_code": "000123"})])
+
+        with mock_mcp(ToolResult({"removed_code": "000124"})):
+            with self.assertRaises(UnsupportedOperation):
+                self.adapter.remove_from_cart("000123")
+
+    def test_product_lookup_remains_unsupported_without_starting_mcp(self):
+        with mock_mcp(ToolResult({"unused": True})) as mcp:
+            with self.assertRaisesRegex(UnsupportedOperation, "search.*product code"):
+                self.adapter.get_product("000123")
+        self.assertEqual(mcp["parameters"], [])
+
+    def test_server_exception_is_safe_and_closes_the_client(self):
+        with mock_mcp(call_error=RuntimeError("private server detail")) as mcp:
+            with self.assertRaises(UnsupportedOperation) as raised:
                 self.adapter.search("tomates")
-
-    def test_unrecognized_search_document_is_not_reported_as_empty_success(self):
-        with patch(
-            "grocery.adapters.metro.urlopen",
-            return_value=JsonResponse({"products": []}),
-        ):
-            with self.assertRaisesRegex(UnsupportedOperation, "no empty result inferred"):
-                self.adapter.search("tomates")
-
-    def test_zero_result_count_is_a_valid_empty_search(self):
-        with patch(
-            "grocery.adapters.metro.urlopen",
-            return_value=HtmlResponse('<main data-total-results="0"></main>'),
-        ):
-            self.assertEqual(self.adapter.search("tomates"), [])
-
-    def test_autocomplete_zero_result_count_is_a_valid_empty_search(self):
-        with patch(
-            "grocery.adapters.metro.urlopen",
-            return_value=HtmlResponse("<main>Produits (0)</main>"),
-        ):
-            self.assertEqual(self.adapter.search("tomates"), [])
-
-    def test_unsupported_product_and_cart_operations_are_explicit(self):
-        with self.assertRaisesRegex(UnsupportedOperation, "product.*not supported"):
-            self.adapter.get_product("metro-123")
-        with self.assertRaisesRegex(UnsupportedOperation, "cart.*not supported"):
-            self.adapter.list_cart()
-        with self.assertRaisesRegex(UnsupportedOperation, "cart.*not supported"):
-            self.adapter.add_to_cart("metro-123", 1)
-        with self.assertRaisesRegex(UnsupportedOperation, "cart.*not supported"):
-            self.adapter.remove_from_cart("metro-123")
+        self.assertNotIn("private server detail", str(raised.exception))
+        self.assertEqual(mcp["lifecycle"], ["entered", "exited"])

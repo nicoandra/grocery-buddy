@@ -1,6 +1,6 @@
 # Grocery integration POC
 
-**Outcome:** Chez Duff's public catalog search and product lookup work through the CLI. Metro's two tested documented no-login search routes returned HTTP 403, so Metro needs further investigation. The CLI does not perform cart mutations or checkout; see [`FEASIBILITY.md`](FEASIBILITY.md) for the evidence-based capability matrix.
+**Outcome:** Chez Duff's public catalog search and product lookup work through the CLI. Metro now has an offline-only structured MCP client pinned to upstream commit `49e081dd6022dc544549af6217c9a65017fc44fc`; its subprocess lifecycle and result mapping are mock-tested, not live-verified. Metro search/cart validation remains blocked until a dedicated test session is provisioned. The CLI does not perform checkout; see [`FEASIBILITY.md`](FEASIBILITY.md) for the evidence-based capability matrix.
 
 ## Quick path
 
@@ -34,10 +34,25 @@ python3 -m venv .venv
 
 The CLI also supports `search`, `product`, `cart list`, `cart add`, `cart remove`, and `verify`, with JSON output via `--json`. Combined searches preserve successful per-store results and report store errors; an unavailable store does not erase another store's results.
 
+## Metro dedicated-test setup (operator-run, not yet performed)
+
+The `metro` optional extra contains the official MCP Python SDK v2.3.0 and the upstream server pinned to the commit above. The base project remains installable without this extra. Only after a dedicated Metro test account/session and isolated test cart are provisioned, choose a dedicated cookie-file path that is not the upstream default or a personal session, then set the environment and run the upstream login flow:
+
+```sh
+export METRO_COOKIES_FILE="<dedicated-test-cookie-file-path>"
+# Set only after provisioning and confirming the dedicated test session.
+export METRO_TEST_SESSION_CONFIRMED_FOR="$METRO_COOKIES_FILE"
+export METRO_BANNER=metro
+export METRO_LANGUAGE=fr
+uv run --extra metro metro-inc-mcp login --banner metro --cookies-file "$METRO_COOKIES_FILE"
+```
+
+After login, the Metro CLI can be tried with `uv run --extra metro grocery search "tomates" --store metro --json`. The adapter refuses to spawn the subprocess if the cookie path is missing, blank, not an existing file, or resolves to the upstream default (including normalized aliases). It also requires `METRO_TEST_SESSION_CONFIRMED_FOR` to resolve to the same cookie path; set it only after the dedicated test session is provisioned and confirmed. Stop on any CAPTCHA, MFA, or access-control denial; do not retry or tune impersonation to get around a challenge. The `metro-inc-mcp --help` probe did not display help: without `METRO_BANNER` it failed during import; with `METRO_BANNER=metro` it exited 0 with no output. Source inspection shows `--help` is unhandled and the command likely started the stdio server; the output does not establish its runtime duration or whether a tool ran. Startup itself does not read the cookie file or contact Metro. No login or cart operation was performed, and no live Metro result or tool invocation is evidenced.
+
 ## What this POC does and does not prove
 
 - **Chez Duff:** 11 bounded live UCP catalog queries returned results, including accented and unaccented egg searches. The CLI also returned five tomato variant rows across three products. Product lookup returned live IDs, CAD price, availability, direct URL, and image URL. Some product names include sizes, but normalized package quantity/unit is not established.
-- **Metro:** the documented `search_products` full-search GET and `quick_search` autocomplete POST each returned HTTP 403 through ordinary standard-library requests. No live product was returned. This is a blocker for the tested POC route, not proof that all Metro integration is impossible.
+- **Metro:** the documented `search_products` full-search GET and `quick_search` autocomplete POST each returned HTTP 403 through ordinary standard-library requests. The new pinned MCP client calls structured `quick_search`/cart tools, but only mocked offline tests were run; no live product or cart result was returned. The previous denial remains evidence for those tested routes, not proof that all Metro integration is impossible.
 - **Cart boundary:** isolated Duff UCP/browser operations demonstrated anonymous cart operations and same-session preservation/restoration. They do not prove access to a normal user browser session or CLI cart mutation. A Shopify permalink can replace rather than merge existing cart contents. No personal browser/profile or cart was used.
 - **Safety:** there is no checkout or payment command. No order, payment, or personal-cart action was performed.
 

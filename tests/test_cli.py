@@ -5,7 +5,7 @@ from unittest import TestCase
 from unittest.mock import patch
 
 import grocery.models as models
-from grocery.adapters import UnsupportedOperation, register_adapter
+from grocery.adapters import UnsupportedOperation
 from grocery.cli import main
 from grocery.models import Product
 
@@ -43,7 +43,11 @@ class FakeAdapter:
 
 
 fake_adapter = FakeAdapter()
-register_adapter(fake_adapter)
+
+
+def run_with_fake_adapter(arguments):
+    with patch("grocery.cli.get_adapter", return_value=fake_adapter):
+        return main(arguments)
 
 
 class CliTests(TestCase):
@@ -51,7 +55,7 @@ class CliTests(TestCase):
         output = StringIO()
 
         with redirect_stdout(output):
-            result = main(["search", "tomates", "--store", "metro", "--json"])
+            result = run_with_fake_adapter(["search", "tomates", "--store", "metro", "--json"])
 
         self.assertEqual(result, 0)
         payload = json.loads(output.getvalue())
@@ -63,7 +67,7 @@ class CliTests(TestCase):
         output = StringIO()
 
         with redirect_stdout(output):
-            result = main(["cart", "add", "metro", "fake-1", "--qty", "2"])
+            result = run_with_fake_adapter(["cart", "add", "metro", "fake-1", "--qty", "2"])
 
         self.assertEqual(result, 0)
         self.assertEqual(fake_adapter.added, [("fake-1", 2)])
@@ -78,7 +82,7 @@ class CliTests(TestCase):
             with self.subTest(command=command):
                 output = StringIO()
                 with redirect_stdout(output):
-                    result = main(command)
+                    result = run_with_fake_adapter(command)
                 self.assertEqual(result, 0)
                 json.loads(output.getvalue())
 
@@ -90,7 +94,7 @@ class CliTests(TestCase):
         output = StringIO()
 
         with redirect_stdout(output):
-            result = main(["cart", "remove", "metro", "fake-1", "--json"])
+            result = run_with_fake_adapter(["cart", "remove", "metro", "fake-1", "--json"])
 
         self.assertEqual(result, 0)
         self.assertEqual(fake_adapter.removed, ["fake-1"])

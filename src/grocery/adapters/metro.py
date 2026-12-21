@@ -1,222 +1,274 @@
+import asyncio
+import os
 import re
-from collections.abc import Mapping
-from html.parser import HTMLParser
-from urllib.error import HTTPError, URLError
-from urllib.parse import urlencode
-from urllib.request import Request, urlopen
+import sys
+from collections.abc import Mapping, Sequence
+from decimal import Decimal, InvalidOperation
+from pathlib import Path
+from urllib.parse import urlsplit
 
 from grocery.adapters import register_adapter
 from grocery.adapters.base import UnsupportedOperation
 from grocery.models import CartLine, Product
 
 
-_BASE_URL = "https://www.metro.ca"
-_AUTOCOMPLETE_PATH = "/autocompleteSearchProducts"
-_VOID_TAGS = {"area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source", "track", "wbr"}
-_PRICE_PATTERNS = (
-    re.compile(r"(\d{1,3}(?:[\s\u00a0\u202f]\d{3})+|\d+),(\d{2})"),
-    re.compile(r"(\d{1,3}(?:,\d{3})+|\d+)\.(\d{2})"),
-)
-_SIZE_PATTERN = re.compile(r"^\s*(\d+(?:[.,]\d+)?)\s*(g|kg|ml|l)\s*$", re.IGNORECASE)
-_TOTAL_PATTERN = re.compile(r"(\d[\d\s\u00a0,]*)\s*(?:résultats?|results?)\b", re.IGNORECASE)
-_AUTOCOMPLETE_TOTAL_PATTERN = re.compile(
-    r"(?:résultats?|results?|produits|products)\s*\((\d[\d\s\u00a0\u202f,]*)\)",
+_LANGUAGE = "fr"
+_SEARCH_LIMIT = 3
+_PRODUCT_CODE = re.compile(r"\d{1,14}\Z")
+_SIZE = re.compile(r"\s*(\d+(?:[.,]\d+)?)\s*(g|kg|ml|l)\s*\Z", re.IGNORECASE)
+_UNIT_PRICE = re.compile(
+    r"\s*(\d+(?:[.,]\d+)?)\s*\$\s*/\s*((?:\d+(?:[.,]\d+)?\s*)?(?:g|kg|ml|l))\s*\Z",
     re.IGNORECASE,
 )
-_TEXT_CLASSES = {
-    "pricing__sale-price": "sale_price",
-    "pricing__before-price": "regular_price",
-    "head__unit-details": "size",
-}
 
 
-def _clean(value: str) -> str:
-    return re.sub(r"\s+", " ", value).strip()
+def _mapping(value: object, label: str) -> Mapping[str, object]:
+    if not isinstance(value, Mapping):
+        raise UnsupportedOperation(f"Metro MCP returned an unexpected {label} response shape")
+    return value
 
 
-def _amount(value: str) -> float | None:
-    candidates = [match for pattern in _PRICE_PATTERNS if (match := pattern.search(value))]
-    if not candidates:
+def _sequence(value: object, label: str) -> Sequence[object]:
+    if not isinstance(value, Sequence) or isinstance(value, (str, bytes, bytearray)):
+        raise UnsupportedOperation(f"Metro MCP returned an unexpected {label} response shape")
+    return value
+
+
+def _amount(value: object) -> float | None:
+    if value is None or isinstance(value, bool):
         return None
-    match = min(candidates, key=lambda found: (found.start(), -(found.end() - found.start())))
-    whole = re.sub(r"[\s\u00a0\u202f,]", "", match.group(1))
-    return float(f"{whole}.{match.group(2)}")
+    try:
+        amount = Decimal(str(value).replace(",", "."))
+    except (InvalidOperation, ValueError):
+        return None
+    return float(amount) if amount.is_finite() and amount >= 0 else None
 
 
-def _package_size(value: str) -> tuple[float | None, str | None]:
-    match = _SIZE_PATTERN.fullmatch(value)
+def _code(value: object) -> str:
+    if isinstance(value, str) and _PRODUCT_CODE.fullmatch(value):
+        return value
+    raise UnsupportedOperation("Metro requires the exact numeric product code returned by search")
+
+
+def _text(value: object) -> str | None:
+    return value.strip() if isinstance(value, str) and value.strip() else None
+
+
+def _url(value: object) -> str | None:
+    if not isinstance(value, str):
+        return None
+    parsed = urlsplit(value)
+    return value if parsed.scheme in {"http", "https"} and parsed.netloc else None
+
+
+def _boolean(value: object) -> bool | None:
+    return value if isinstance(value, bool) else None
+
+
+def _package_size(value: object, weighted: bool = False) -> tuple[float | None, str | None]:
+    if weighted or not isinstance(value, str):
+        return None, None
+    match = _SIZE.fullmatch(value)
     if not match:
         return None, None
-    return float(match.group(1).replace(",", ".")), match.group(2).lower()
+    return _amount(match.group(1)), match.group(2).lower()
 
 
-class _SearchPageParser(HTMLParser):
-    def __init__(self) -> None:
-        super().__init__(convert_charrefs=True)
-        self.products: list[Product] = []
-        self.total: int | None = None
-        self._page_text: list[str] = []
-        self._tile: dict[str, object] | None = None
-        self._stack: list[tuple[str, set[str], bool]] = []
-        self._seen: set[str] = set()
-
-    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
-        attributes = {key: value or "" for key, value in attrs}
-        if self.total is None and attributes.get("data-total-results", "").isdigit():
-            self.total = int(attributes["data-total-results"])
-
-        classes = set(attributes.get("class", "").split())
-        if self._tile is None:
-            code = attributes.get("data-product-code", "")
-            if "default-product-tile" not in classes or not code:
-                return
-            self._tile = {
-                "code": code,
-                "name": attributes.get("data-product-name", ""),
-                "sponsored": "sponsoredTile" in classes or "sponsored" in attributes.get("data-source-name", ""),
-                "promo": False,
-                "texts": {name: [] for name in _TEXT_CLASSES.values()},
-                "preferred_href": "",
-                "fallback_href": "",
-            }
-            self._stack = [(tag, classes, True)]
-            return
-
-        if "pricing__sale-price" in classes and "promo-price" in classes:
-            self._tile["promo"] = True
-        if tag == "a" and attributes.get("href"):
-            href = attributes["href"]
-            if "product-details-link" in classes:
-                self._tile["preferred_href"] = href
-            elif "/p/" in href and not self._tile["fallback_href"]:
-                self._tile["fallback_href"] = href
-        if tag not in _VOID_TAGS:
-            self._stack.append((tag, classes, False))
-
-    def handle_data(self, data: str) -> None:
-        self._page_text.append(data)
-        if self._tile is None:
-            return
-        texts = self._tile["texts"]
-        for _, classes, _ in self._stack:
-            for class_name, key in _TEXT_CLASSES.items():
-                if class_name in classes:
-                    texts[key].append(data)
-
-    def handle_endtag(self, tag: str) -> None:
-        for index in range(len(self._stack) - 1, -1, -1):
-            if self._stack[index][0] == tag:
-                closed = self._stack[index:]
-                self._stack = self._stack[:index]
-                if any(is_tile for _, _, is_tile in closed):
-                    self._finish_tile()
-                return
-
-    def close(self) -> None:
-        super().close()
-        if self.total is None:
-            page_text = _clean(" ".join(self._page_text))
-            match = _TOTAL_PATTERN.search(page_text) or _AUTOCOMPLETE_TOTAL_PATTERN.search(page_text)
-            if match:
-                self.total = int(re.sub(r"\D", "", match.group(1)))
-
-    def _finish_tile(self) -> None:
-        tile = self._tile
-        self._tile = None
-        if tile is None or tile["sponsored"]:
-            return
-        code, name = tile["code"], _clean(tile["name"])
-        if not code or not name or code in self._seen:
-            return
-        self._seen.add(code)
-        texts = tile["texts"]
-        sale_text = _clean(" ".join(texts["sale_price"]))
-        regular_text = _clean(" ".join(texts["regular_price"]))
-        size = _clean(" ".join(texts["size"]))
-        package_quantity, package_unit = _package_size(size)
-        href = tile["preferred_href"] or tile["fallback_href"]
-        self.products.append(
-            Product(
-                store="metro",
-                external_id=code,
-                name=name,
-                url=f"{_BASE_URL}{href}" if href.startswith("/") else href or None,
-                price=_amount(sale_text),
-                regular_price=_amount(regular_text) if regular_text else None,
-                package_quantity=package_quantity,
-                package_unit=package_unit,
-                on_sale=bool(regular_text or tile["promo"]),
-            )
-        )
+def _unit_price(value: object) -> tuple[float | None, str | None]:
+    if not isinstance(value, str):
+        return None, None
+    match = _UNIT_PRICE.fullmatch(value)
+    if not match:
+        return None, None
+    return _amount(match.group(1)), re.sub(r"\s+", " ", match.group(2)).strip().lower()
 
 
-def _parse_search_page(html: str) -> list[Product]:
-    parser = _SearchPageParser()
-    parser.feed(html)
-    parser.close()
-    if not parser.products and parser.total != 0:
+def _cookie_file() -> Path:
+    raw_path = os.environ.get("METRO_COOKIES_FILE")
+    if not raw_path or not raw_path.strip():
         raise UnsupportedOperation(
-            "Metro search response had no recognizable products or zero-result count; no empty result inferred"
+            "Set METRO_COOKIES_FILE to an existing dedicated Metro test-session cookie file; no MCP process was started"
         )
-    return parser.products
+    confirmed_raw_path = os.environ.get("METRO_TEST_SESSION_CONFIRMED_FOR")
+    if not confirmed_raw_path or not confirmed_raw_path.strip():
+        raise UnsupportedOperation(
+            "Set METRO_TEST_SESSION_CONFIRMED_FOR to the exact cookie path only after confirming the dedicated test session; no MCP process was started"
+        )
+    try:
+        path = Path(raw_path).expanduser().resolve(strict=False)
+        confirmed_path = Path(confirmed_raw_path).expanduser().resolve(strict=False)
+        default_path = (Path.home() / ".metro-inc-mcp" / "moiid-cookies.json").resolve(strict=False)
+    except (OSError, RuntimeError, ValueError):
+        raise UnsupportedOperation(
+            "Metro cookie paths could not be safely normalized; no MCP process was started"
+        ) from None
+    if path != confirmed_path:
+        raise UnsupportedOperation(
+            "METRO_TEST_SESSION_CONFIRMED_FOR must resolve to METRO_COOKIES_FILE; no MCP process was started"
+        )
+    if path == default_path:
+        raise UnsupportedOperation(
+            "METRO_COOKIES_FILE must name a dedicated test-session file, not the upstream default cookie path; no MCP process was started"
+        )
+    try:
+        exists = path.is_file()
+    except (OSError, ValueError):
+        exists = False
+    if not exists:
+        raise UnsupportedOperation(
+            "METRO_COOKIES_FILE must point to an existing dedicated test-session cookie file; no MCP process was started"
+        )
+    return path
+
+
+def _call_tool(name: str, arguments: Mapping[str, object]) -> Mapping[str, object]:
+    cookie_file = _cookie_file()
+    try:
+        from mcp import Client, StdioServerParameters
+    except ImportError:
+        raise UnsupportedOperation("Install the optional Metro dependencies with the project's metro extra") from None
+
+    try:
+        server = StdioServerParameters(
+            command=sys.executable,
+            args=["-m", "metro_inc_mcp"],
+            env={
+                "METRO_COOKIES_FILE": str(cookie_file),
+                "METRO_BANNER": "metro",
+                "METRO_LANGUAGE": _LANGUAGE,
+            },
+        )
+
+        async def call() -> object:
+            async with Client(server) as client:
+                return await client.call_tool(name, dict(arguments))
+
+        result = asyncio.run(call())
+    except Exception:
+        raise UnsupportedOperation(
+            f"Metro MCP {name} failed; check the dedicated test session and stop on any CAPTCHA, MFA, or access-control denial"
+        ) from None
+
+    if getattr(result, "is_error", False) is True:
+        raise UnsupportedOperation(
+            f"Metro MCP {name} returned a tool error; stop if Metro showed a CAPTCHA, MFA, or access-control denial"
+        )
+    structured = getattr(result, "structured_content", None)
+    if not isinstance(structured, Mapping):
+        raise UnsupportedOperation(f"Metro MCP {name} returned no structured result; no success was inferred")
+    return structured
+
+
+def _product(value: object) -> Product:
+    data = _mapping(value, "product")
+    code = _code(data.get("code"))
+    name = _text(data.get("name"))
+    if name is None:
+        raise UnsupportedOperation("Metro MCP returned a product without a name")
+
+    price = _amount(data.get("price"))
+    regular_price = _amount(data.get("regular_price"))
+    package_quantity, package_unit = _package_size(data.get("size"), data.get("is_weighted") is True)
+    unit_price, unit_price_unit = _unit_price(data.get("unit_price"))
+    return Product(
+        store="metro",
+        external_id=code,
+        name=name,
+        url=_url(data.get("url")),
+        price=price,
+        regular_price=regular_price,
+        currency="CAD" if price is not None or regular_price is not None else None,
+        package_quantity=package_quantity,
+        package_unit=package_unit,
+        unit_price=unit_price,
+        unit_price_unit=unit_price_unit,
+        on_sale=_boolean(data.get("on_sale")),
+    )
+
+
+def _search_products(response: Mapping[str, object]) -> list[Product]:
+    products = _sequence(response.get("products"), "products")
+    if not products:
+        if type(response.get("total")) is int and response["total"] == 0:
+            return []
+        raise UnsupportedOperation("Metro MCP returned no products without confirming a zero-result search")
+    return [_product(value) for value in products[:_SEARCH_LIMIT]]
+
+
+def _cart_line(value: object) -> CartLine:
+    data = _mapping(value, "cart line")
+    code = _code(data.get("code"))
+    name = _text(data.get("name"))
+    quantity = data.get("quantity")
+    if name is None or type(quantity) is not int or quantity < 1:
+        raise UnsupportedOperation("Metro MCP returned an incomplete cart line")
+    price = _amount(data.get("price"))
+    package_quantity, package_unit = _package_size(data.get("size"), data.get("approximate") is True)
+    return CartLine(
+        product=Product(
+            store="metro",
+            external_id=code,
+            name=name,
+            price=price,
+            currency="CAD" if price is not None else None,
+            package_quantity=package_quantity,
+            package_unit=package_unit,
+            available=_boolean(data.get("available")),
+            on_sale=_boolean(data.get("on_sale")),
+        ),
+        quantity=quantity,
+    )
 
 
 class MetroAdapter:
     store = "metro"
 
     def search(self, query: str) -> list[Product]:
-        if not query.strip():
+        query = query.strip()
+        if not query:
             raise UnsupportedOperation("Metro product search requires a non-empty query")
-
-        request = Request(
-            f"{_BASE_URL}{_AUTOCOMPLETE_PATH}?{urlencode({'freeText': query, 'tabletMobile': 'false', 'previousSuggestion': ''})}",
-            headers={
-                "Accept-Language": "fr",
-                "Accept": "*/*",
-                "Content-Type": "application/json",
-                "X-Requested-With": "XMLHttpRequest",
-            },
-            method="POST",
-        )
-        try:
-            with urlopen(request, timeout=20) as response:
-                html = response.read().decode("utf-8")
-        except HTTPError as exc:
-            raise UnsupportedOperation(
-                f"Metro public product search returned HTTP {exc.code}"
-            ) from None
-        except (TimeoutError, URLError, OSError) as exc:
-            raise UnsupportedOperation(
-                f"Metro public product search failed: {exc}"
-            ) from None
-        except UnicodeDecodeError as exc:
-            raise UnsupportedOperation(
-                f"Metro public product search returned invalid UTF-8: {exc}"
-            ) from None
-
-        return _parse_search_page(html)
+        response = _call_tool("quick_search", {"query": query, "language": _LANGUAGE})
+        return _search_products(response)
 
     def get_product(self, product_id: str) -> Product:
-        raise UnsupportedOperation("Metro product lookup is not supported by this adapter")
+        raise UnsupportedOperation(
+            "Metro product lookup by ID is unsupported by the upstream MCP; use search results and the exact product code"
+        )
 
     def list_cart(self) -> list[CartLine]:
-        raise UnsupportedOperation(
-            "Metro cart access is not supported; no authenticated test session was provided"
-        )
+        response = _call_tool("view_cart", {"language": _LANGUAGE})
+        return [_cart_line(value) for value in _sequence(response.get("lines"), "cart lines")]
 
     def add_to_cart(self, product_id: str, quantity: int) -> None:
-        raise UnsupportedOperation(
-            "Metro cart mutation is not supported; no authenticated test session was provided"
-        )
+        code = _code(product_id)
+        if type(quantity) is not int or not 1 <= quantity <= 99:
+            raise UnsupportedOperation("Metro cart quantity must be an integer from 1 to 99")
+        response = _call_tool("add_to_cart", {"items": [{"product_code": code, "quantity": quantity}]})
+        added = _sequence(response.get("added"), "cart add")
+        warnings = _sequence(response.get("warnings"), "cart add warnings")
+        if len(added) != 1 or warnings:
+            raise UnsupportedOperation("Metro cart add was partial or ambiguous; inspect the dedicated test cart and do not retry blindly")
+        item = _mapping(added[0], "cart add item")
+        if (
+            item.get("code") != code
+            or item.get("status") != "success"
+            or type(item.get("requested_quantity")) is not int
+            or item["requested_quantity"] != quantity
+            or item.get("available") is False
+        ):
+            raise UnsupportedOperation("Metro did not explicitly confirm the requested cart add; inspect the dedicated test cart")
+        return None
 
     def remove_from_cart(self, product_id: str) -> None:
-        raise UnsupportedOperation(
-            "Metro cart mutation is not supported; no authenticated test session was provided"
-        )
+        code = _code(product_id)
+        response = _call_tool("remove_from_cart", {"product_code": code})
+        if response.get("removed_code") != code:
+            raise UnsupportedOperation("Metro did not explicitly confirm the requested cart removal; inspect the dedicated test cart")
+        return None
 
     def verify(self) -> Mapping[str, object]:
         raise UnsupportedOperation(
-            "Metro verification requires a live public search; cart/session verification is unavailable"
+            "Metro live verification is blocked until a dedicated test session is provisioned; offline tests are not merchant evidence"
         )
 
 

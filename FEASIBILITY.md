@@ -7,11 +7,17 @@
 
 No checkout, purchase, personal session, or personal cart was used. Fixture tests and source/documentation observations are identified as such and are not treated as live merchant proof.
 
+## T2 offline implementation status
+
+- The Metro adapter now uses structured stdio MCP calls to `Wingjam/metro-inc-mcp` pinned at `49e081dd6022dc544549af6217c9a65017fc44fc`, with the official MCP Python SDK v2.3.0 in an optional `metro` extra.
+- Offline tests use a mocked SDK client only. A prior `metro-inc-mcp --help` probe with `METRO_BANNER=metro` exited 0 with no output; pinned source shows `--help` is unhandled and likely started stdio. Startup itself does not read cookie contents or contact Metro, but the output does not establish duration or whether a tool ran. No live Metro result is evidenced; no merchant capability status is upgraded by this implementation evidence.
+- T2 remains incomplete and live search/cart validation remains blocked until T6 provisions the dedicated test session. **Risk: item 2 (auth/session boundary and cookie isolation) and item 5 (pinned external MCP package/transport).**
+
 ## Acceptance summary
 
 | Capability | Metro | Chez Duff | Evidence / Limitations |
 |---|---|---|---|
-| Keyword search | BLOCKED | PASS | Metro's documented `search_products` GET and `quick_search` POST each returned 403 (L9–L10). Duff's live `search "tomates"` returned five variant rows across three products; 11 bounded UCP queries also returned results (L5, L11). |
+| Keyword search | BLOCKED | PASS | Metro's documented `search_products` GET and `quick_search` POST each returned 403 (L9–L10); the new structured MCP path is mock-tested only pending T6. Duff's live `search "tomates"` returned five variant rows across three products; 11 bounded UCP queries also returned results (L5, L11). |
 | Product ID | UNKNOWN | PASS | No Metro product was returned. Duff live search and `product duff ... --json` returned real product and variant IDs (L11). |
 | Product image | UNKNOWN | PASS | No Metro result. Duff's live product response included an image URL (L11). |
 | Current price | UNKNOWN | PASS | No Metro price. Duff's live product response returned CAD $2.99; sampled UCP results included other CAD prices (L5, L11). |
@@ -30,16 +36,16 @@ Statuses below apply to the exact POC paths tested. `PARTIAL` distinguishes an o
 
 | ID | Capability | Status | Evidence and boundary |
 |---|---|---|---|
-| 01 | Keyword search | BLOCKED | L9–L10: the documented no-login `search_products` full-search GET and `quick_search` autocomplete POST each returned HTTP 403 via ordinary stdlib requests; no product result. This is a POC route blocker, not a merchant-wide impossibility. |
+| 01 | Keyword search | BLOCKED | L9–L10: documented no-login `search_products` GET and `quick_search` POST each returned HTTP 403 via ordinary stdlib requests. T2's structured MCP `quick_search` mapping is mock-tested only. A later `metro-inc-mcp --help` probe with `METRO_BANNER=metro` exited 0 without output; source indicates it likely started stdio, but no tool invocation or live result is evidenced, and startup itself does not contact Metro. This remains blocked for live POC proof, not a merchant-wide impossibility. |
 | 02 | Stable product or variant identifiers | UNKNOWN | L4, L9–L10: no live product result or product-detail response from which to confirm an ID. |
 | 03 | Product images | UNKNOWN | L4, L9–L10: no live Metro product result or image URL was observed. |
 | 04 | Current CAD prices | UNKNOWN | L4, L9–L10: no live Metro product price was observed. |
 | 05 | Package quantity and unit | UNKNOWN | L4: no live package quantity/unit was observed; no values are inferred from source or fixtures. |
 | 06 | Product availability | UNKNOWN | L4, L9–L10: no live Metro product availability was observed. |
-| 07 | Add to cart | BLOCKED | L9–L10: no dedicated test session was provided; no Metro cart write was attempted. Cart methods remain unavailable for this POC without such a session. |
+| 07 | Add to cart | BLOCKED | No dedicated test session was provided and no Metro cart write was attempted. The structured upstream add path is mock-tested only and fails closed unless an explicit cookie path is matched by `METRO_TEST_SESSION_CONFIRMED_FOR`; no live mutation was tested. |
 | 08 | Preserve existing cart contents | UNKNOWN | No Metro cart write or preservation test was performed (L9–L10). |
 | 09 | Browser-accessible cart | UNKNOWN | No Metro cart was created or checked in a browser (L9–L10). |
-| 10 | Remove test product and restore cart | BLOCKED | No dedicated test session; no Metro cart remove/restore action was attempted (L9–L10). |
+| 10 | Remove test product and restore cart | BLOCKED | No dedicated test session; no Metro cart remove/restore action was attempted (L9–L10). The offline remove mapping does not establish live cart behavior. |
 | 11 | Retrieve current cart contents | BLOCKED | Cart access was not tested; the upstream description requires Moi ID cookies for authenticated cart tools and no test session was available (L4, L9–L10). |
 | 12 | Change product quantity | BLOCKED | No dedicated test session and no Metro quantity operation was attempted (L4, L9–L10). |
 | 13 | Direct product URL | UNKNOWN | No live Metro product response was available to confirm a direct URL (L4, L9–L10). |
@@ -47,7 +53,7 @@ Statuses below apply to the exact POC paths tested. `PARTIAL` distinguishes an o
 | 15 | Authentication requirements | PARTIAL | L4 source/docs describe interactive login and Moi ID cookies for authenticated cart tools; no live login or authenticated behavior was tested. |
 | 16 | Store-specific pricing requirements | PARTIAL | L4 source/docs describe one `METRO_BANNER` per instance. Waterloo-specific pricing or store selection was not verified live. |
 | 17 | Session persistence requirements | PARTIAL | L4 source/docs describe sessions that may expire after roughly 30–45 minutes idle; no live session persistence test was performed. |
-| 18 | MCP availability and usefulness | PARTIAL | L4 identifies a public, non-archived, MIT-licensed upstream MCP and documents search/cart tools. Its two documented no-login routes returned 403 in L9–L10; live usefulness and authenticated cart behavior remain unverified. |
+| 18 | MCP availability and usefulness | PARTIAL | L4/L15 identify the public MIT upstream and structured search/cart tools. The adapter uses a pinned optional package and SDK v2.3.0; mock-only offline tests cover tool calls. The two prior no-login routes returned 403 (L9–L10); live MCP usefulness and authenticated cart behavior remain unverified pending T6. |
 
 ### Marchand Chez Duff
 
