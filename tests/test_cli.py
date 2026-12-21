@@ -191,9 +191,11 @@ class CliTests(TestCase):
     def test_missing_adapter_returns_useful_nonzero_error(self):
         error = StringIO()
 
-        with redirect_stderr(error):
+        with patch(
+            "grocery.cli.get_adapter",
+            side_effect=UnsupportedOperation("Duff adapter is not available"),
+        ), redirect_stderr(error):
             result = main(["product", "duff", "not-available"])
 
-        self.assertNotEqual(result, 0)
-        self.assertIn("duff", error.getvalue())
-        self.assertIn("adapter", error.getvalue().lower())
+        self.assertEqual(result, 2)
+        self.assertIn("Duff adapter is not available", error.getvalue())
