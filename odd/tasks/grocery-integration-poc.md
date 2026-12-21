@@ -271,7 +271,7 @@ Implement and verify the Metro workstream independently against the capability m
 - **route:** metro
 - **status:** in_progress
 - **blocker:** Live authenticated/cart validation is waiting on T6 because no dedicated Metro test session is provisioned. Preserve `cb2fb51` as the existing fail-closed baseline; stop on any challenge or denial.
-- **commit:** cb2fb51 (fail-closed baseline); new MCP implementation commit: pending
+- **commit:** `cb2fb51` (fail-closed baseline); `0fdf60e` (structured MCP client); `545283e` (session fingerprint and isolated startup); `3b85dcf` (malformed-fingerprint regression). Live auth/cart validation remains blocked by T6.
 
 ### T3 — Chez Duff adapter
 
@@ -920,3 +920,10 @@ Research, implement, execute, verify, iterate and document.
 - Added `METRO_TEST_SESSION_CONFIRMED_SHA256` (lowercase 64-hex) and verify the cookie file's current SHA-256 against it before any MCP client/process. Missing, malformed, unreadable, or changed content fails closed; the digest is not passed to the child. The operator must confirm the session is dedicated before generating the digest. Launch upstream as `sys.executable -I -m metro_inc_mcp` to avoid caller-cwd shadowing.
 - RED: two tests failed before the fix: changed cookie contents were accepted and startup args lacked `-I`. GREEN: `.venv/bin/python -m pytest -q tests/test_metro.py` passed 14 tests and 2 subtests; `.venv/bin/python -m pytest -q` passed 34 tests and 5 subtests. The first focused run caught a missing cookie-read mock in the optional-SDK test; after fixing the fixture, both checks passed. JSON validation and `git diff --check` passed. Tests use fixture bytes only; no real cookie file was opened.
 - No Metro process, live request, login, or cart operation occurred during corrections. Evidence docs are updated; independent verification and native re-review remain pending, and T6 still blocks live testing.
+
+### L18 — Independent T2 verification and commit reconciliation (2026-12-21)
+
+- T2 offline commits are `0fdf60e` (adapter), `545283e` (session fingerprint and isolated startup), and `3b85dcf` (malformed fingerprint regression). Candidate `3b85dcfe32241175a16cf7f50b44d6538c30ee4e` is clean.
+- Independent verification of `545283e` against `0fdf60e` passed the Metro suite (14 tests, 2 subtests), full suite (34 tests, 5 subtests), JSON validation, and `git diff --check`. S3, S5, S8, and S9 were met for this correction; S7's malformed fingerprint case was initially unverified.
+- The single scoped recheck of `3b85dcf` ran only `.venv/bin/python -m pytest -q tests/test_metro.py -k malformed_session_fingerprint_fails_before_cookie_read_or_client_creation`: exit 0, 1 passed, 14 deselected, 4 subtests passed. The four invalid forms reject with no cookie reads, MCP parameters, or client lifecycle. No full suite was rerun after this test-only addition.
+- No live Metro request, real cookie, login, or cart operation occurred. Same-lineage native review remains open; T6 still blocks live session/cart proof.
