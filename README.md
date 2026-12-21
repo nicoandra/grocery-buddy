@@ -40,14 +40,16 @@ The `metro` optional extra contains the official MCP Python SDK v2.3.0 and the u
 
 ```sh
 export METRO_COOKIES_FILE="<dedicated-test-cookie-file-path>"
-# Set only after provisioning and confirming the dedicated test session.
-export METRO_TEST_SESSION_CONFIRMED_FOR="$METRO_COOKIES_FILE"
 export METRO_BANNER=metro
 export METRO_LANGUAGE=fr
 uv run --extra metro metro-inc-mcp login --banner metro --cookies-file "$METRO_COOKIES_FILE"
+
+# Only after confirming the dedicated test session:
+export METRO_TEST_SESSION_CONFIRMED_FOR="$METRO_COOKIES_FILE"
+export METRO_TEST_SESSION_CONFIRMED_SHA256="$(shasum -a 256 "$METRO_COOKIES_FILE" | awk '{print $1}')"
 ```
 
-After login, the Metro CLI can be tried with `uv run --extra metro grocery search "tomates" --store metro --json`. The adapter refuses to spawn the subprocess if the cookie path is missing, blank, not an existing file, or resolves to the upstream default (including normalized aliases). It also requires `METRO_TEST_SESSION_CONFIRMED_FOR` to resolve to the same cookie path; set it only after the dedicated test session is provisioned and confirmed. Stop on any CAPTCHA, MFA, or access-control denial; do not retry or tune impersonation to get around a challenge. The `metro-inc-mcp --help` probe did not display help: without `METRO_BANNER` it failed during import; with `METRO_BANNER=metro` it exited 0 with no output. Source inspection shows `--help` is unhandled and the command likely started the stdio server; the output does not establish its runtime duration or whether a tool ran. Startup itself does not read the cookie file or contact Metro. No login or cart operation was performed, and no live Metro result or tool invocation is evidenced.
+After login, the Metro CLI can be tried with `uv run --extra metro grocery search "tomates" --store metro --json`. The adapter refuses to spawn MCP if the cookie path is missing, blank, nonexistent, or resolves to the upstream default (including normalized aliases). It requires `METRO_TEST_SESSION_CONFIRMED_FOR` to resolve to that exact path and `METRO_TEST_SESSION_CONFIRMED_SHA256` to match the file's lowercase SHA-256; missing, malformed, or changed fingerprints fail before client creation. Generate the fingerprint only after confirming the file contains the dedicated test session. The fingerprint is not passed to the child. The pinned module is launched with Python isolated mode (`-I`) so the caller's working directory cannot shadow the trusted installation. Stop on any CAPTCHA, MFA, or access-control denial; do not retry or tune impersonation to get around a challenge. The `metro-inc-mcp --help` probe did not display help: without `METRO_BANNER` it failed during import; with `METRO_BANNER=metro` it exited 0 with no output. Source inspection shows `--help` is unhandled and the command likely started the stdio server; the output does not establish its runtime duration or whether a tool ran. The upstream server's startup itself does not read the cookie file or contact Metro; the adapter hashes the confirmed file before launching it. No login or cart operation was performed, and no live Metro result or tool invocation is evidenced.
 
 ## What this POC does and does not prove
 

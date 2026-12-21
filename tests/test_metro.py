@@ -1,3 +1,4 @@
+import hashlib
 import os
 import sys
 import types
@@ -12,6 +13,7 @@ from grocery.models import CartLine, Product
 
 
 _TEST_COOKIE_FILE = "/dedicated-test/metro-cookies.json"
+_TEST_COOKIE_CONTENTS = b"dedicated-test-session-fixture"
 
 
 class ToolResult:
@@ -28,8 +30,10 @@ def mock_mcp(
     confirmed_cookie_path=None,
     path_is_file=True,
     call_error=None,
+    cookie_contents=_TEST_COOKIE_CONTENTS,
+    confirmed_cookie_sha256=None,
 ):
-    state = {"parameters": [], "calls": [], "lifecycle": []}
+    state = {"parameters": [], "calls": [], "lifecycle": [], "cookie_reads": []}
 
     class StdioServerParameters:
         def __init__(self, *, command, args, env):
@@ -61,14 +65,23 @@ def mock_mcp(
     sdk.StdioServerParameters = StdioServerParameters
     if confirmed_cookie_path is None:
         confirmed_cookie_path = cookie_path
+    if confirmed_cookie_sha256 is None:
+        confirmed_cookie_sha256 = hashlib.sha256(cookie_contents).hexdigest()
     environment = {
         "METRO_COOKIES_FILE": cookie_path,
         "METRO_TEST_SESSION_CONFIRMED_FOR": confirmed_cookie_path,
+        "METRO_TEST_SESSION_CONFIRMED_SHA256": confirmed_cookie_sha256,
     }
+
+    def read_cookie_file(path):
+        state["cookie_reads"].append(path)
+        return cookie_contents
+
     with (
         patch.dict(sys.modules, {"mcp": sdk}),
         patch.dict(os.environ, environment),
         patch.object(Path, "is_file", return_value=path_is_file),
+        patch.object(Path, "read_bytes", new=read_cookie_file),
         patch("grocery.adapters.metro.urlopen", side_effect=AssertionError("live Metro request forbidden"), create=True),
     ):
         yield state
@@ -121,13 +134,14 @@ class MetroAdapterTests(TestCase):
             ),
         )
         parameters = mcp["parameters"][0]
-        self.assertEqual(parameters.args, ["-m", "metro_inc_mcp"])
+        self.assertEqual(parameters.args, ["-I", "-m", "metro_inc_mcp"])
         self.assertEqual(parameters.env, {
             "METRO_COOKIES_FILE": _TEST_COOKIE_FILE,
             "METRO_BANNER": "metro",
             "METRO_LANGUAGE": "fr",
         })
         self.assertNotIn("METRO_IMPERSONATE", parameters.env)
+        self.assertNotIn("METRO_TEST_SESSION_CONFIRMED_SHA256", parameters.env)
 
     def test_unknown_and_weighted_product_fields_stay_null(self):
         response = ToolResult({
@@ -186,6 +200,32 @@ class MetroAdapterTests(TestCase):
                 self.assertEqual(mcp["parameters"], [])
                 self.assertEqual(mcp["lifecycle"], [])
 
+    def test_cookie_file_replacement_fails_before_client_creation(self):
+        original_contents = b'{"session":"dedicated-fixture"}'
+        replacement_contents = b'{"session":"replacement-fixture"}'
+        confirmed_sha256 = hashlib.sha256(original_contents).hexdigest()
+        with mock_mcp(
+            ToolResult({"total": 0, "products": []}),
+            cookie_contents=replacement_contents,
+            confirmed_cookie_sha256=confirmed_sha256,
+        ) as mcp:
+            with self.assertRaisesRegex(UnsupportedOperation, "METRO_TEST_SESSION_CONFIRMED_SHA256"):
+                self.adapter.search("tomates")
+        self.assertEqual(mcp["parameters"], [])
+        self.assertEqual(mcp["lifecycle"], [])
+        self.assertEqual(len(mcp["cookie_reads"]), 1)
+
+    def test_missing_session_fingerprint_fails_before_reading_cookie_file(self):
+        with mock_mcp(
+            ToolResult({"total": 0, "products": []}),
+            confirmed_cookie_sha256="",
+        ) as mcp:
+            with self.assertRaisesRegex(UnsupportedOperation, "METRO_TEST_SESSION_CONFIRMED_SHA256"):
+                self.adapter.search("tomates")
+        self.assertEqual(mcp["parameters"], [])
+        self.assertEqual(mcp["lifecycle"], [])
+        self.assertEqual(mcp["cookie_reads"], [])
+
     def test_missing_optional_sdk_fails_without_starting_a_process(self):
         with (
             patch.dict(sys.modules, {"mcp": None}),
@@ -194,9 +234,11 @@ class MetroAdapterTests(TestCase):
                 {
                     "METRO_COOKIES_FILE": _TEST_COOKIE_FILE,
                     "METRO_TEST_SESSION_CONFIRMED_FOR": _TEST_COOKIE_FILE,
+                    "METRO_TEST_SESSION_CONFIRMED_SHA256": hashlib.sha256(_TEST_COOKIE_CONTENTS).hexdigest(),
                 },
             ),
             patch.object(Path, "is_file", return_value=True),
+            patch.object(Path, "read_bytes", return_value=_TEST_COOKIE_CONTENTS),
             patch("grocery.adapters.metro.urlopen", side_effect=AssertionError("live Metro request forbidden"), create=True),
         ):
             with self.assertRaisesRegex(UnsupportedOperation, "optional Metro dependencies"):

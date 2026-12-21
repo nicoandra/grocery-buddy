@@ -10,7 +10,7 @@ No checkout, purchase, personal session, or personal cart was used. Fixture test
 ## T2 offline implementation status
 
 - The Metro adapter now uses structured stdio MCP calls to `Wingjam/metro-inc-mcp` pinned at `49e081dd6022dc544549af6217c9a65017fc44fc`, with the official MCP Python SDK v2.3.0 in an optional `metro` extra.
-- Offline tests use a mocked SDK client only. A prior `metro-inc-mcp --help` probe with `METRO_BANNER=metro` exited 0 with no output; pinned source shows `--help` is unhandled and likely started stdio. Startup itself does not read cookie contents or contact Metro, but the output does not establish duration or whether a tool ran. No live Metro result is evidenced; no merchant capability status is upgraded by this implementation evidence.
+- Offline tests use a mocked SDK client only. Before MCP startup, the adapter now requires both the path confirmation and a matching lowercase SHA-256 fingerprint of the cookie file; it launches the pinned module with Python isolated mode (`-I`) to prevent caller-cwd shadowing. A prior `metro-inc-mcp --help` probe with `METRO_BANNER=metro` exited 0 with no output; pinned source shows `--help` is unhandled and likely started stdio. The upstream server's startup itself does not read cookie contents or contact Metro, but the output does not establish duration or whether a tool ran. No live Metro result is evidenced; no merchant capability status is upgraded by this implementation evidence.
 - T2 remains incomplete and live search/cart validation remains blocked until T6 provisions the dedicated test session. **Risk: item 2 (auth/session boundary and cookie isolation) and item 5 (pinned external MCP package/transport).**
 
 ## Acceptance summary
@@ -42,7 +42,7 @@ Statuses below apply to the exact POC paths tested. `PARTIAL` distinguishes an o
 | 04 | Current CAD prices | UNKNOWN | L4, L9–L10: no live Metro product price was observed. |
 | 05 | Package quantity and unit | UNKNOWN | L4: no live package quantity/unit was observed; no values are inferred from source or fixtures. |
 | 06 | Product availability | UNKNOWN | L4, L9–L10: no live Metro product availability was observed. |
-| 07 | Add to cart | BLOCKED | No dedicated test session was provided and no Metro cart write was attempted. The structured upstream add path is mock-tested only and fails closed unless an explicit cookie path is matched by `METRO_TEST_SESSION_CONFIRMED_FOR`; no live mutation was tested. |
+| 07 | Add to cart | BLOCKED | No dedicated test session was provided and no Metro cart write was attempted. The structured upstream add path is mock-tested only and fails closed unless the explicit cookie path matches `METRO_TEST_SESSION_CONFIRMED_FOR` and the file's exact bytes match `METRO_TEST_SESSION_CONFIRMED_SHA256`; no live mutation was tested. |
 | 08 | Preserve existing cart contents | UNKNOWN | No Metro cart write or preservation test was performed (L9–L10). |
 | 09 | Browser-accessible cart | UNKNOWN | No Metro cart was created or checked in a browser (L9–L10). |
 | 10 | Remove test product and restore cart | BLOCKED | No dedicated test session; no Metro cart remove/restore action was attempted (L9–L10). The offline remove mapping does not establish live cart behavior. |

@@ -1,4 +1,6 @@
 import asyncio
+import hashlib
+import hmac
 import os
 import re
 import sys
@@ -94,6 +96,11 @@ def _cookie_file() -> Path:
         raise UnsupportedOperation(
             "Set METRO_TEST_SESSION_CONFIRMED_FOR to the exact cookie path only after confirming the dedicated test session; no MCP process was started"
         )
+    confirmed_sha256 = os.environ.get("METRO_TEST_SESSION_CONFIRMED_SHA256")
+    if not confirmed_sha256 or not re.fullmatch(r"[0-9a-f]{64}", confirmed_sha256):
+        raise UnsupportedOperation(
+            "Set METRO_TEST_SESSION_CONFIRMED_SHA256 to the lowercase SHA-256 of the confirmed test-session cookie file; no MCP process was started"
+        )
     try:
         path = Path(raw_path).expanduser().resolve(strict=False)
         confirmed_path = Path(confirmed_raw_path).expanduser().resolve(strict=False)
@@ -118,6 +125,16 @@ def _cookie_file() -> Path:
         raise UnsupportedOperation(
             "METRO_COOKIES_FILE must point to an existing dedicated test-session cookie file; no MCP process was started"
         )
+    try:
+        current_sha256 = hashlib.sha256(path.read_bytes()).hexdigest()
+    except (OSError, ValueError):
+        raise UnsupportedOperation(
+            "Metro could not verify the confirmed test-session cookie file; no MCP process was started"
+        ) from None
+    if not hmac.compare_digest(confirmed_sha256, current_sha256):
+        raise UnsupportedOperation(
+            "METRO_TEST_SESSION_CONFIRMED_SHA256 does not match METRO_COOKIES_FILE; no MCP process was started"
+        )
     return path
 
 
@@ -131,7 +148,7 @@ def _call_tool(name: str, arguments: Mapping[str, object]) -> Mapping[str, objec
     try:
         server = StdioServerParameters(
             command=sys.executable,
-            args=["-m", "metro_inc_mcp"],
+            args=["-I", "-m", "metro_inc_mcp"],
             env={
                 "METRO_COOKIES_FILE": str(cookie_file),
                 "METRO_BANNER": "metro",
