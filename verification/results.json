@@ -22,7 +22,7 @@
         {"id": "15", "name": "Authentication requirements", "status": "PARTIAL", "evidence": "L4: upstream source/docs describe interactive login and Moi ID cookies for authenticated cart tools; no live login or authenticated behavior was tested."},
         {"id": "16", "name": "Store-specific pricing requirements", "status": "PARTIAL", "evidence": "L4: source/docs describe one METRO_BANNER per instance; Waterloo-specific pricing or store selection was not verified live."},
         {"id": "17", "name": "Session persistence requirements", "status": "PARTIAL", "evidence": "L4: source/docs describe sessions that may expire after roughly 30-45 minutes idle; no live session persistence test was performed."},
-        {"id": "18", "name": "MCP availability and usefulness", "status": "PARTIAL", "evidence": "L4/L15 identify the public MIT upstream and its structured search/cart tools. The adapter now uses the upstream commit 49e081dd6022dc544549af6217c9a65017fc44fc and official MCP SDK v2.3.0 in an optional extra; mock-only offline tests cover calls. L9-L10: the two prior no-login routes returned 403; live MCP usefulness and authenticated cart behavior remain unverified pending T6."}
+        {"id": "18", "name": "MCP availability and usefulness", "status": "PARTIAL", "evidence": "L4/L15 identify the public MIT upstream and its structured search/cart tools. The adapter now uses the upstream commit 49e081dd6022dc544549af6217c9a65017fc44fc and official MCP SDK v2.3.0 in an optional extra; mock-only offline tests cover calls. L9-L10: the two prior no-login routes returned 403; live MCP usefulness remains unverified after the denied public routes; authenticated cart behavior remains unverified pending T6."}
       ]
     },
     "duff": {

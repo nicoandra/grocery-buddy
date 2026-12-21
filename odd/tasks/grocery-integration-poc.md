@@ -269,9 +269,9 @@ Implement and verify the Metro workstream independently against the capability m
 
 - **Specs:** S3, S5, S7, S8, S9
 - **route:** metro
-- **status:** in_progress
+- **status:** blocked
 - **blocker:** Live authenticated/cart validation is waiting on T6 because no dedicated Metro test session is provisioned. Preserve `cb2fb51` as the existing fail-closed baseline; stop on any challenge or denial.
-- **commit:** `cb2fb51` (fail-closed baseline); `0fdf60e` (structured MCP client); `545283e` (session fingerprint and isolated startup); `3b85dcf` (malformed-fingerprint regression). Live auth/cart validation remains blocked by T6.
+- **commit:** `cb2fb51` (fail-closed baseline); `0fdf60e` (structured MCP client); `545283e` (session fingerprint and isolated startup); `3b85dcf` (malformed-fingerprint regression). Offline implementation and review are complete; live auth/cart validation remains blocked by T6.
 
 ### T3 — Chez Duff adapter
 
@@ -288,8 +288,8 @@ Integrate both adapters and the shared CLI, run the final verification and safet
 
 - **Specs:** S1, S5, S7, S8, S9, S10
 - **route:** integration-verification
-- **status:** pending
-- **commit:** 68a3b5d
+- **status:** done
+- **commit:** `68a3b5d` initial evidence report; final T4 reconciliation commit pending
 
 ### T5 — Isolate shared CLI tests from live adapters
 
@@ -926,4 +926,17 @@ Research, implement, execute, verify, iterate and document.
 - T2 offline commits are `0fdf60e` (adapter), `545283e` (session fingerprint and isolated startup), and `3b85dcf` (malformed fingerprint regression). Candidate `3b85dcfe32241175a16cf7f50b44d6538c30ee4e` is clean.
 - Independent verification of `545283e` against `0fdf60e` passed the Metro suite (14 tests, 2 subtests), full suite (34 tests, 5 subtests), JSON validation, and `git diff --check`. S3, S5, S8, and S9 were met for this correction; S7's malformed fingerprint case was initially unverified.
 - The single scoped recheck of `3b85dcf` ran only `.venv/bin/python -m pytest -q tests/test_metro.py -k malformed_session_fingerprint_fails_before_cookie_read_or_client_creation`: exit 0, 1 passed, 14 deselected, 4 subtests passed. The four invalid forms reject with no cookie reads, MCP parameters, or client lifecycle. No full suite was rerun after this test-only addition.
-- No live Metro request, real cookie, login, or cart operation occurred. Same-lineage native review remains open; T6 still blocks live session/cart proof.
+- No live Metro request, real cookie, login, or cart operation occurred. The same-lineage native review has now closed with approval and acknowledgement; review authority is burned and delivery remains governed by ordinary repository policy. T2 is blocked only on T6's dedicated live session; T4 final reconciliation continues.
+
+### L19 — T2 native review closure and T4 final reconciliation (2026-12-21)
+
+- The same-lineage native review of the cumulative T2 candidate returned `native-approved-acknowledgement-completed`; approval was acknowledged and the review authority was burned. This closes review only and does not authorize delivery.
+- The final native output included a non-blocking R4-001 advisory about missing explicit deadlines for MCP calls. It is separate later work; no correction was offered or made in this review.
+- A review-validator cost forecast was returned with a consent blocker, but the same result returned terminal approved acknowledgement. No further capture was attempted. The forecast is relayed in the session report.
+- T2 is blocked on T6's dedicated session for authenticated-cart validation; public no-login search remains unverified after two HTTP 403 responses. T4's evidence and task-status reconciliation are complete; local full-suite evidence remains 34 tests and 5 subtests before the test-only malformed-fingerprint addition, whose targeted test and independent recheck passed.
+
+### L20 — T4 final evidence reconciliation (2026-12-21)
+
+- Reconciled the T2 offline implementation, independent verification, native approval, and T6 blocker across `README.md`, `FEASIBILITY.md`, `verification/results.json`, and `PROGRESS.md`. Public no-login search (two 403s) is distinguished from authenticated cart validation (blocked on T6); no Metro capability was upgraded from mock evidence.
+- Final structural checks passed: `python -m json.tool verification/results.json`, `git diff --check`, and tracked secret-like path-name scan (no matches). The last complete suite passed 34 tests and 5 subtests before the test-only malformed-fingerprint regression; that targeted test and its independent recheck each passed (1 passed, 14 deselected, 4 subtests). No full-suite rerun was made after that test-only addition.
+- No Metro MCP tool call, live request, real cookie, login, or cart operation was performed. T4 is complete as an evidence/reporting task; T2 remains blocked for authenticated cart validation pending T6.

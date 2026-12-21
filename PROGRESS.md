@@ -4,24 +4,24 @@
 
 The final evidence report is reconciled in [`FEASIBILITY.md`](FEASIBILITY.md) and [`verification/results.json`](verification/results.json). Chez Duff is **GO WITH LIMITATIONS** for public catalog/product data and a user-mediated browser handoff. Metro is **REQUIRES FURTHER INVESTIGATION** after two ordinary no-login search requests returned HTTP 403. These findings are limited to the tested paths; they do not establish merchant-wide impossibility.
 
-T1, T3, and T5 are committed. T2's offline structured MCP adapter and safety follow-ups are committed as `0fdf60e`, `545283e`, and `3b85dcf`. Independent verification cleared the malformed-fingerprint test gap; same-lineage native review remains open, and T6 still blocks live Metro validation.
+T1, T3, and T5 are committed. T2's offline structured MCP adapter and safety follow-ups are committed as `0fdf60e`, `545283e`, and `3b85dcf`. Independent verification and same-lineage native review approval/acknowledgement are complete; public search remains unverified after two 403s, and authenticated cart validation is blocked on T6. Native acknowledgement closes review authority only and does not authorize delivery.
 
 ## Work-unit commits
 
 | Task | Commit | Result |
 |---|---|---|
 | T1 shared contract and CLI | `233a4b9` | Shared product model, CLI, and offline test foundation. |
-| T2 Metro adapter | `cb2fb51` baseline; `0fdf60e` MCP client; `545283e` session binding and isolated startup; `3b85dcf` malformed-fingerprint test | Offline checks and the targeted verifier recheck passed; native review remains open and live validation is blocked on T6. |
+| T2 Metro adapter | `cb2fb51` baseline; `0fdf60e` MCP client; `545283e` session binding and isolated startup; `3b85dcf` malformed-fingerprint test | Offline checks and targeted independent verification passed; native review approved/acknowledged; public search remains unverified after 403s, and auth/cart testing is blocked on T6. |
 | T3 Chez Duff adapter | `70f6933` | UCP catalog adapter and browser-only cart-add handoff. |
 | T5 isolate shared CLI test | `ec43c3a` | Missing-adapter test mocks adapter resolution and cannot reach a live merchant. |
-| T4 final evidence/reporting | no commit | This reporting unit is prepared; task status and commit remain parent-owned. |
+| T4 final evidence/reporting | `68a3b5d` initial report; final reconciliation in progress | Reconcile the final task status and record the T6 live Metro blocker. |
 
 ## T2 offline implementation update
 
 - Added a structured stdio client for upstream `Wingjam/metro-inc-mcp` commit `49e081dd6022dc544549af6217c9a65017fc44fc` using MCP SDK v2.3.0 as an optional `metro` extra; base installation remains independent of Metro dependencies.
 - Maps only structured search/cart fields, caps quick-search results at three, preserves exact product codes, leaves unsupported details null, and has no product-detail-by-ID call.
 - The adapter requires an existing explicit dedicated test cookie file, `METRO_TEST_SESSION_CONFIRMED_FOR` resolving to that path, and `METRO_TEST_SESSION_CONFIRMED_SHA256` matching its exact contents before any MCP call; missing or changed fingerprints fail before client creation. It launches the pinned module with Python isolated mode (`-I`) to prevent caller-cwd module shadowing, and does not pass the fingerprint to the child. It configures `METRO_COOKIES_FILE`, `METRO_BANNER=metro`, and `METRO_LANGUAGE=fr` for the child. The MCP SDK adds its default child-environment allowlist (`HOME`, `LOGNAME`, `PATH`, `SHELL`, `TERM`, `USER`); it does not pass the entire parent environment. The adapter resolves configured and default paths before rejecting the upstream default, including normalized aliases. All MCP tests mock the SDK client. A one-time `.venv/bin/metro-inc-mcp --help` probe failed before startup with `METRO_BANNER` unset; with `METRO_BANNER=metro`, it exited 0 with no output. The pinned entrypoint has no `--help` branch and likely started stdio; source shows the upstream server's startup does not read cookie contents or contact Metro, but the observed output cannot establish runtime duration or whether a tool ran. No login or cart operation was performed.
-- T6 has not provisioned the session. Live search/cart behavior and T2 completion remain blocked. **Risk: item 2 (auth/session boundary and cookie isolation) and item 5 (pinned external MCP package/transport).**
+- T6 has not provisioned the session. Authenticated cart validation and overall T2 completion remain blocked; public search remains unverified after the two 403s. **Risk: item 2 (auth/session boundary and cookie isolation) and item 5 (pinned external MCP package/transport).**
 
 ## Verification
 
@@ -72,4 +72,4 @@ T1, T3, and T5 are committed. T2's offline structured MCP adapter and safety fol
 - **Chez Duff:** retain public catalog/product lookup and manual handoff as the supported POC boundary. Do not claim CLI cart mutation, CLI list/remove, normal-browser session access, store-specific pricing, or normalized package units.
 - **Safety:** no checkout, payment, personal session, or personal cart was used.
 - **Risk:** item 2 (auth/session boundary and cookie isolation) and item 5 (pinned external MCP package/transport). The `nativeRisk=medium` observations recorded in earlier task logs are distinct from this task risk.
-- Same-lineage native review and T4/task-document status reconciliation remain; T6 continues to block live Metro testing.
+- T4 final evidence/task-status reconciliation is in progress. Public Metro search remains unverified after two 403s; authenticated cart validation is blocked on T6. No personal session or cart was used.

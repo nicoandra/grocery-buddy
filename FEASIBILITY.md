@@ -11,13 +11,13 @@ No checkout, purchase, personal session, or personal cart was used. Fixture test
 
 - The Metro adapter now uses structured stdio MCP calls to `Wingjam/metro-inc-mcp` pinned at `49e081dd6022dc544549af6217c9a65017fc44fc`, with the official MCP Python SDK v2.3.0 in an optional `metro` extra.
 - Offline tests use a mocked SDK client only. Before MCP startup, the adapter now requires both the path confirmation and a matching lowercase SHA-256 fingerprint of the cookie file; it launches the pinned module with Python isolated mode (`-I`) to prevent caller-cwd shadowing. A prior `metro-inc-mcp --help` probe with `METRO_BANNER=metro` exited 0 with no output; pinned source shows `--help` is unhandled and likely started stdio. The upstream server's startup itself does not read cookie contents or contact Metro, but the output does not establish duration or whether a tool ran. No live Metro result is evidenced; no merchant capability status is upgraded by this implementation evidence.
-- T2 remains incomplete and live search/cart validation remains blocked until T6 provisions the dedicated test session. **Risk: item 2 (auth/session boundary and cookie isolation) and item 5 (pinned external MCP package/transport).**
+- The offline T2 implementation is complete, but the overall task remains incomplete: the two ordinary no-login search routes returned HTTP 403, and authenticated cart validation requires the dedicated T6 session. **Risk: item 2 (auth/session boundary and cookie isolation) and item 5 (pinned external MCP package/transport).**
 
 ## Acceptance summary
 
 | Capability | Metro | Chez Duff | Evidence / Limitations |
 |---|---|---|---|
-| Keyword search | BLOCKED | PASS | Metro's documented `search_products` GET and `quick_search` POST each returned 403 (L9–L10); the new structured MCP path is mock-tested only pending T6. Duff's live `search "tomates"` returned five variant rows across three products; 11 bounded UCP queries also returned results (L5, L11). |
+| Keyword search | BLOCKED | PASS | Metro's documented `search_products` GET and `quick_search` POST each returned 403 (L9–L10); the new structured MCP path is mock-tested only, with no live MCP tool call. Duff's live `search "tomates"` returned five variant rows across three products; 11 bounded UCP queries also returned results (L5, L11). |
 | Product ID | UNKNOWN | PASS | No Metro product was returned. Duff live search and `product duff ... --json` returned real product and variant IDs (L11). |
 | Product image | UNKNOWN | PASS | No Metro result. Duff's live product response included an image URL (L11). |
 | Current price | UNKNOWN | PASS | No Metro price. Duff's live product response returned CAD $2.99; sampled UCP results included other CAD prices (L5, L11). |
@@ -53,7 +53,7 @@ Statuses below apply to the exact POC paths tested. `PARTIAL` distinguishes an o
 | 15 | Authentication requirements | PARTIAL | L4 source/docs describe interactive login and Moi ID cookies for authenticated cart tools; no live login or authenticated behavior was tested. |
 | 16 | Store-specific pricing requirements | PARTIAL | L4 source/docs describe one `METRO_BANNER` per instance. Waterloo-specific pricing or store selection was not verified live. |
 | 17 | Session persistence requirements | PARTIAL | L4 source/docs describe sessions that may expire after roughly 30–45 minutes idle; no live session persistence test was performed. |
-| 18 | MCP availability and usefulness | PARTIAL | L4/L15 identify the public MIT upstream and structured search/cart tools. The adapter uses a pinned optional package and SDK v2.3.0; mock-only offline tests cover tool calls. The two prior no-login routes returned 403 (L9–L10); live MCP usefulness and authenticated cart behavior remain unverified pending T6. |
+| 18 | MCP availability and usefulness | PARTIAL | L4/L15 identify the public MIT upstream and structured search/cart tools. The adapter uses a pinned optional package and SDK v2.3.0; mock-only offline tests cover tool calls. The two prior no-login routes returned 403 (L9–L10); live MCP usefulness remains unverified after the denied public routes; authenticated cart behavior remains unverified pending T6. |
 
 ### Marchand Chez Duff
 

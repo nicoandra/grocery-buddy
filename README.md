@@ -1,6 +1,6 @@
 # Grocery integration POC
 
-**Outcome:** Chez Duff's public catalog search and product lookup work through the CLI. Metro now has an offline-only structured MCP client pinned to upstream commit `49e081dd6022dc544549af6217c9a65017fc44fc`; its subprocess lifecycle and result mapping are mock-tested, not live-verified. Metro search/cart validation remains blocked until a dedicated test session is provisioned. The CLI does not perform checkout; see [`FEASIBILITY.md`](FEASIBILITY.md) for the evidence-based capability matrix.
+**Outcome:** Chez Duff's public catalog search and product lookup work through the CLI. Metro now has an offline-only structured MCP client pinned to upstream commit `49e081dd6022dc544549af6217c9a65017fc44fc`; its subprocess lifecycle and result mapping are mock-tested, not live-verified. Metro's public search remains unverified after two HTTP 403 responses; authenticated cart validation remains blocked until a dedicated test session is provisioned. The CLI does not perform checkout; see [`FEASIBILITY.md`](FEASIBILITY.md) for the evidence-based capability matrix.
 
 ## Quick path
 
