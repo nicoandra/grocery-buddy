@@ -226,6 +226,20 @@ class MetroAdapterTests(TestCase):
         self.assertEqual(mcp["lifecycle"], [])
         self.assertEqual(mcp["cookie_reads"], [])
 
+    def test_malformed_session_fingerprint_fails_before_cookie_read_or_client_creation(self):
+        fingerprints = ("A" * 64, "g" * 64, "a" * 63, "a" * 65)
+        for fingerprint in fingerprints:
+            with self.subTest(fingerprint=fingerprint):
+                with mock_mcp(
+                    ToolResult({"total": 0, "products": []}),
+                    confirmed_cookie_sha256=fingerprint,
+                ) as mcp:
+                    with self.assertRaisesRegex(UnsupportedOperation, "METRO_TEST_SESSION_CONFIRMED_SHA256"):
+                        self.adapter.search("tomates")
+                self.assertEqual(mcp["cookie_reads"], [])
+                self.assertEqual(mcp["parameters"], [])
+                self.assertEqual(mcp["lifecycle"], [])
+
     def test_missing_optional_sdk_fails_without_starting_a_process(self):
         with (
             patch.dict(sys.modules, {"mcp": None}),
