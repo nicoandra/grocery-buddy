@@ -289,7 +289,7 @@ Integrate both adapters and the shared CLI, run the final verification and safet
 - **Specs:** S1, S5, S7, S8, S9, S10
 - **route:** integration-verification
 - **status:** done
-- **commit:** `68a3b5d` initial evidence report; final T4 reconciliation commit pending
+- **commit:** `68a3b5d` initial evidence report; `eed78e0` final reconciliation
 
 ### T5 — Isolate shared CLI tests from live adapters
 

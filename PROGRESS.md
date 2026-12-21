@@ -14,7 +14,7 @@ T1, T3, and T5 are committed. T2's offline structured MCP adapter and safety fol
 | T2 Metro adapter | `cb2fb51` baseline; `0fdf60e` MCP client; `545283e` session binding and isolated startup; `3b85dcf` malformed-fingerprint test | Offline checks and targeted independent verification passed; native review approved/acknowledged; public search remains unverified after 403s, and auth/cart testing is blocked on T6. |
 | T3 Chez Duff adapter | `70f6933` | UCP catalog adapter and browser-only cart-add handoff. |
 | T5 isolate shared CLI test | `ec43c3a` | Missing-adapter test mocks adapter resolution and cannot reach a live merchant. |
-| T4 final evidence/reporting | `68a3b5d` initial report; final reconciliation in progress | Reconcile the final task status and record the T6 live Metro blocker. |
+| T4 final evidence/reporting | `68a3b5d` initial report; `eed78e0` final reconciliation | Evidence reconciled; live Metro search/authenticated-cart blockers are explicitly recorded. |
 
 ## T2 offline implementation update
 
