@@ -1,0 +1,51 @@
+{
+  "schema_version": 1,
+  "scope": "T1 foundation only; merchant evidence has not been reconciled into this file",
+  "status_values": ["PASS", "PARTIAL", "BLOCKED", "FAIL", "UNKNOWN"],
+  "merchants": {
+    "metro": {
+      "capabilities": [
+        {"id": "01", "name": "Keyword search", "status": "UNKNOWN", "evidence": null},
+        {"id": "02", "name": "Stable product or variant identifiers", "status": "UNKNOWN", "evidence": null},
+        {"id": "03", "name": "Product images", "status": "UNKNOWN", "evidence": null},
+        {"id": "04", "name": "Current CAD prices", "status": "UNKNOWN", "evidence": null},
+        {"id": "05", "name": "Package quantity and unit", "status": "UNKNOWN", "evidence": null},
+        {"id": "06", "name": "Product availability", "status": "UNKNOWN", "evidence": null},
+        {"id": "07", "name": "Add to cart", "status": "UNKNOWN", "evidence": null},
+        {"id": "08", "name": "Preserve existing cart contents", "status": "UNKNOWN", "evidence": null},
+        {"id": "09", "name": "Browser-accessible cart", "status": "UNKNOWN", "evidence": null},
+        {"id": "10", "name": "Remove test product and restore cart", "status": "UNKNOWN", "evidence": null},
+        {"id": "11", "name": "Retrieve cart contents", "status": "UNKNOWN", "evidence": null},
+        {"id": "12", "name": "Change product quantity", "status": "UNKNOWN", "evidence": null},
+        {"id": "13", "name": "Direct product URL", "status": "UNKNOWN", "evidence": null},
+        {"id": "14", "name": "Regular versus promotional price", "status": "UNKNOWN", "evidence": null},
+        {"id": "15", "name": "Authentication requirements", "status": "UNKNOWN", "evidence": null},
+        {"id": "16", "name": "Store-specific pricing requirements", "status": "UNKNOWN", "evidence": null},
+        {"id": "17", "name": "Session persistence requirements", "status": "UNKNOWN", "evidence": null},
+        {"id": "18", "name": "MCP availability and usefulness", "status": "UNKNOWN", "evidence": null}
+      ]
+    },
+    "duff": {
+      "capabilities": [
+        {"id": "01", "name": "Keyword search", "status": "UNKNOWN", "evidence": null},
+        {"id": "02", "name": "Stable product or variant identifiers", "status": "UNKNOWN", "evidence": null},
+        {"id": "03", "name": "Product images", "status": "UNKNOWN", "evidence": null},
+        {"id": "04", "name": "Current CAD prices", "status": "UNKNOWN", "evidence": null},
+        {"id": "05", "name": "Package quantity and unit", "status": "UNKNOWN", "evidence": null},
+        {"id": "06", "name": "Product availability", "status": "UNKNOWN", "evidence": null},
+        {"id": "07", "name": "Add to cart", "status": "UNKNOWN", "evidence": null},
+        {"id": "08", "name": "Preserve existing cart contents", "status": "UNKNOWN", "evidence": null},
+        {"id": "09", "name": "Browser-accessible cart", "status": "UNKNOWN", "evidence": null},
+        {"id": "10", "name": "Remove test product and restore cart", "status": "UNKNOWN", "evidence": null},
+        {"id": "11", "name": "Retrieve cart contents", "status": "UNKNOWN", "evidence": null},
+        {"id": "12", "name": "Change product quantity", "status": "UNKNOWN", "evidence": null},
+        {"id": "13", "name": "Direct product URL", "status": "UNKNOWN", "evidence": null},
+        {"id": "14", "name": "Regular versus promotional price", "status": "UNKNOWN", "evidence": null},
+        {"id": "15", "name": "Authentication requirements", "status": "UNKNOWN", "evidence": null},
+        {"id": "16", "name": "Store-specific pricing requirements", "status": "UNKNOWN", "evidence": null},
+        {"id": "17", "name": "Session persistence requirements", "status": "UNKNOWN", "evidence": null},
+        {"id": "18", "name": "MCP availability and usefulness", "status": "UNKNOWN", "evidence": null}
+      ]
+    }
+  }
+}
