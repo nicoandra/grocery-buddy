@@ -30,14 +30,32 @@ python3 -m venv .venv
 .venv/bin/python -m pip install -e '.[metro]'
 ```
 
-To run tests, install pytest and invoke the suite:
+To run tests, install pytest once and use the Make targets:
 
 ```sh
-.venv/bin/python -m pip install 'pytest>=8'
-.venv/bin/python -m pytest -q
+make test-deps
+make test
 ```
 
+Use `make test-storage` for the focused SQLite suite.
+
 The CLI also supports `search`, `product`, `cart list`, `cart add`, `cart remove`, `store find`, `store set-pickup`, and `verify`, with JSON output via `--json`. Human-readable search output shows available normalized details such as descriptions, package size, unit price, regular price/sale status, variant IDs, and product/image URLs; absent fields are omitted and availability remains unknown unless the merchant provides it. JSON continues to expose the normalized fields, including nulls. Combined searches preserve successful per-store results and report store errors; an unavailable store does not erase another store's results.
+
+## Metro monitor storage
+
+From the project root, use these targets to verify and try the local storage layer:
+
+```sh
+make test
+make test-storage
+make check-metro-fixtures
+make monitor-seed-fixtures
+make monitor-list
+make monitor-history PRODUCT_CODE='your-metro-product-code'
+make monitor-refresh
+```
+
+`monitor-seed-fixtures` creates `.local/metro-monitor.sqlite3` by default from the captured MCP fixtures only, using their capture timestamp; it makes no live Metro calls and refuses to seed an existing database. Set `DB_PATH=...` to use another file. `monitor-refresh` makes user-invoked, read-only calls to Metro's favorites and paginated purchased-products tools, then appends their current prices with one UTC observation timestamp. It requires the dedicated-session environment and fresh SHA-256 confirmation described below, does not mutate cart or favorites, and does not retry failed calls. Purchased-product results carry today's prices, not the prices paid on past orders. The command is offline-tested but has not been run against Metro in this change. There is no scheduler; run `make monitor-refresh` when you want a new observation.
 
 ## Metro dedicated-test setup and evidence (operator-run)
 
@@ -54,7 +72,7 @@ export METRO_TEST_SESSION_CONFIRMED_FOR="$METRO_COOKIES_FILE"
 export METRO_TEST_SESSION_CONFIRMED_SHA256="$(shasum -a 256 "$METRO_COOKIES_FILE" | awk '{print $1}')"
 ```
 
-After login and explicit session confirmation, use the read-only `.venv/bin/grocery cart list metro --json` command to check the dedicated session. Do not retry the two direct public routes that returned HTTP 403. The adapter now targets the pinned MCP full-search tool, but that tool path remains mock-tested only; no live MCP search call was made during this update. The adapter refuses to spawn MCP if the cookie path is missing, blank, nonexistent, or resolves to the upstream default (including normalized aliases). It requires `METRO_TEST_SESSION_CONFIRMED_FOR` to resolve to that exact path and `METRO_TEST_SESSION_CONFIRMED_SHA256` to match the file's lowercase SHA-256; missing, malformed, or changed fingerprints fail before client creation. Generate the fingerprint only after confirming the file contains the dedicated test session. The fingerprint is not passed to the child. The pinned module is launched with Python isolated mode (`-I`) so the caller's working directory cannot shadow the trusted installation. Stop on any CAPTCHA, MFA, or access-control denial; do not retry or tune impersonation to get around a challenge. The `metro-inc-mcp --help` probe did not display help: without `METRO_BANNER` it failed during import; with `METRO_BANNER=metro` it exited 0 with no output. Source inspection shows `--help` is unhandled and the command likely started the stdio server; the output does not establish its runtime duration or whether a tool ran. The upstream server's startup itself does not read the cookie file or contact Metro; the adapter hashes the confirmed file before launching it. The user confirmed dedicated login and a read-only cart-list call returned three structured lines. The user later reports store 22 and slot 15967105 were selected, and code `068100896343` was added through browser and MCP with quantity 2; no fresh full-cart read followed. The earlier `4022` CLI-search provenance is user-reported and its exact output is not preserved; browser search for `4022` found no result. Store discovery/selection and full Metro search remain mock-tested in this CLI; no live search or store call was made during this update. The upstream may refresh the cookie file, so recalculate the SHA-256 guard before each next invocation.
+After login and explicit session confirmation, use the read-only `.venv/bin/grocery cart list metro --json` command to check the dedicated session. Do not retry the two direct public routes that returned HTTP 403. The adapter now targets the pinned MCP full-search tool, but that tool path remains mock-tested only; no live MCP search call was made during this update. The adapter refuses to spawn MCP if the cookie path is missing, blank, nonexistent, or resolves to the upstream default (including normalized aliases). It requires `METRO_TEST_SESSION_CONFIRMED_FOR` to resolve to that exact path and `METRO_TEST_SESSION_CONFIRMED_SHA256` to match the file's lowercase SHA-256; missing, malformed, or changed fingerprints fail before client creation. Generate the fingerprint only after confirming the file contains the dedicated test session. The fingerprint is not passed to the child. The pinned module is launched with Python isolated mode (`-I`) so the caller's working directory cannot shadow the trusted installation. Stop on any CAPTCHA, MFA, or access-control denial; do not retry or tune impersonation to get around a challenge. The `metro-inc-mcp --help` probe did not display help: without `METRO_BANNER` it failed during import; with `METRO_BANNER=metro` it exited 0 with no output. Source inspection shows `--help` is unhandled and the command likely started the stdio server; the output does not establish its runtime duration or whether a tool ran. The upstream server's startup itself does not read the cookie file or contact Metro; the adapter hashes the confirmed file before launching it. The user confirmed dedicated login and a read-only cart-list call returned three structured lines. The user later reports store 22 and slot 15967105 were selected, and code `068100896343` was added through browser and MCP with quantity 2; no fresh full-cart read followed. The earlier `4022` CLI-search provenance is user-reported and its exact output is not preserved; browser search for `4022` found no result. Store discovery/selection and full Metro search remain mock-tested in this CLI; no live search or store call was made during this update. The upstream may refresh the cookie file. Recalculate the SHA-256 guard before each `make monitor-refresh` run; the command checks it before every MCP tool invocation and stops without retry or recording observations if the file changes during a multi-page refresh.
 
 ## Metro pickup-store selection
 

@@ -300,6 +300,16 @@ class MetroAdapter:
             "Metro product lookup by ID is unsupported by the upstream MCP; use search results and the exact product code"
         )
 
+    def view_favorites(self) -> Mapping[str, object]:
+        """Return the raw, read-only Metro favorites response for monitor ingestion."""
+        return _call_tool("view_favorites", {"language": _LANGUAGE})
+
+    def view_purchased_products(self, page: int = 1) -> Mapping[str, object]:
+        """Return one raw, read-only page of Metro purchased products (with today's prices)."""
+        if type(page) is not int or not 1 <= page <= 50:
+            raise UnsupportedOperation("Metro purchased-products page must be an integer from 1 to 50")
+        return _call_tool("view_purchased_products", {"page": page, "language": _LANGUAGE})
+
     def list_cart(self) -> list[CartLine]:
         response = _call_tool("view_cart", {"language": _LANGUAGE})
         return [_cart_line(value) for value in _sequence(response.get("lines"), "cart lines")]

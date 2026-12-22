@@ -49,6 +49,7 @@ Acceptance: capture read-only view responses as structured fixtures before imple
 
 - T1 | S1, S4 | inline; capture and validate read-only fixtures under `tests/fixtures/metro_mcp/` | done; fixture JSON and manifest verified; commit: `1e8b2ce`
 - T2 | S1-S4 | inline after T1; add SQLite tables/storage and deterministic tests | done; focused and full suites passed; native assessment not due; commit: `b2898cc`
+- T3 | S1-S2 | inline; add a user-run live refresh command that appends complete read-only Metro observations to SQLite | implementation and tests complete; commit: TBD
 
 ## Log
 
@@ -73,3 +74,4 @@ Acceptance: capture read-only view responses as structured fixtures before imple
 - L14 — Full suite passed: 46 tests and 13 subtests in 0.35s. `git diff --check` and explicit trailing-whitespace checks across all seven authored files passed. Forecast was 120–180 lines; current authored files total 435 lines excluding generated JSON. Slice boundary: T1 fixture/docs commit separate from T2 storage/tests commit; no publishing authorized.
 - L15 — T1 commit `1e8b2ce` was assessed at native risk medium because `tests/fixtures/metro_mcp/manifest.json` is a configuration change. Native `reviewDue` was false (`under_budget`), so no review was started. T2 adds a new module rather than modifying existing shared behavior.
 - L16 — T2 commit `b2898cc` passed focused and full tests; the native assessment of the committed range from `68a2abad12360e0076fba6a42a980400e90c8b31` returned medium (`executable_change` at `src/grocery/storage.py`) with `reviewDue: false` (`under_budget`). No native review was started.
+- L19 — T3 implementation evidence: `make monitor-refresh` fetches read-only favorites and all purchased-product pages before recording one UTC snapshot; focused and full tests passed. No live call was made. It remains uncommitted while T4 is isolated.
