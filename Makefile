@@ -1,7 +1,7 @@
 PYTHON ?= .venv/bin/python
 DB_PATH ?= .local/metro-monitor.sqlite3
 
-.PHONY: install test-deps test test-storage check-metro-fixtures monitor-seed-fixtures monitor-list monitor-history monitor-refresh
+.PHONY: install test-deps test test-storage check-metro-fixtures monitor-seed-fixtures monitor-list monitor-history monitor-refresh metro-login-profile
 
 install:
 	python3 -m venv .venv
@@ -35,3 +35,8 @@ monitor-history:
 
 monitor-refresh:
 	$(PYTHON) -m grocery.monitor_refresh --db "$(DB_PATH)"
+
+metro-login-profile:
+	@test -n "$(PROFILE_DIR)" || { echo "Set PROFILE_DIR=<dedicated persistent Chrome profile directory>." >&2; exit 2; }
+	@test -n "$(METRO_COOKIES_FILE)" || { echo "Set METRO_COOKIES_FILE to the dedicated Metro cookie file." >&2; exit 2; }
+	$(PYTHON) -m grocery.metro_login_profile --profile-dir "$(PROFILE_DIR)" --cookies-file "$(METRO_COOKIES_FILE)"

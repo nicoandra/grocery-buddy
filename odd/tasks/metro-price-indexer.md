@@ -45,11 +45,19 @@ The user specified:
 
 Acceptance: capture read-only view responses as structured fixtures before implementing the SQLite schema/storage. Validate the fixture JSON and document tool arguments/provenance. Do not call the favorites mutation tools for fixture capture.
 
+### S5 — Keep a persistent Chrome profile for manual Metro login
+The user specified:
+
+> We need a mix of both. A Chrome with Profile. I handle login and captcha, but with pre-filled values from the profile. Once I login, you take the Cookies as it happens now. So it's a mix of both; basically the same thing we have now, BUT WITH THE ADDITION OF PERSISTED PROFILE
+
+Acceptance: let the user select a persistent Chrome profile; the user handles login and CAPTCHA with profile-prefilled values; preserve the existing cookie capture and validation flow.
+
 ## Tasks
 
 - T1 | S1, S4 | inline; capture and validate read-only fixtures under `tests/fixtures/metro_mcp/` | done; fixture JSON and manifest verified; commit: `1e8b2ce`
 - T2 | S1-S4 | inline after T1; add SQLite tables/storage and deterministic tests | done; focused and full suites passed; native assessment not due; commit: `b2898cc`
-- T3 | S1-S2 | inline; add a user-run live refresh command that appends complete read-only Metro observations to SQLite | implementation and tests complete; commit: TBD
+- T3 | S1-S2 | inline; add a user-run live refresh command that appends complete read-only Metro observations to SQLite | done; focused/full checks passed; native assessment medium/not due; commit: `9213300`
+- T4 | S5 | inline; add an explicitly selected persistent Chrome-profile login wrapper while preserving manual authentication and cookie capture | in progress; Risk: item 2 (authentication/profile credential flow); commit: TBD
 
 ## Log
 
@@ -74,4 +82,6 @@ Acceptance: capture read-only view responses as structured fixtures before imple
 - L14 — Full suite passed: 46 tests and 13 subtests in 0.35s. `git diff --check` and explicit trailing-whitespace checks across all seven authored files passed. Forecast was 120–180 lines; current authored files total 435 lines excluding generated JSON. Slice boundary: T1 fixture/docs commit separate from T2 storage/tests commit; no publishing authorized.
 - L15 — T1 commit `1e8b2ce` was assessed at native risk medium because `tests/fixtures/metro_mcp/manifest.json` is a configuration change. Native `reviewDue` was false (`under_budget`), so no review was started. T2 adds a new module rather than modifying existing shared behavior.
 - L16 — T2 commit `b2898cc` passed focused and full tests; the native assessment of the committed range from `68a2abad12360e0076fba6a42a980400e90c8b31` returned medium (`executable_change` at `src/grocery/storage.py`) with `reviewDue: false` (`under_budget`). No native review was started.
-- L19 — T3 implementation evidence: `make monitor-refresh` fetches read-only favorites and all purchased-product pages before recording one UTC snapshot; focused and full tests passed. No live call was made. It remains uncommitted while T4 is isolated.
+- L17 — User request verbatim: “but then i'll need to manually login every single day... if we allow the chrome profile to be selected we could make you click the dropdowns and fill in the values”
+- L18 — User decision verbatim: “We need a mix of both. A Chrome with Profile. I handle login and captcha, but with pre-filled values from the profile. Once I login, you take the Cookies as it happens now. So it's a mix of both; basically the same thing we have now, BUT WITH THE ADDITION OF PERSISTED PROFILE”
+- L19 — T3 implementation evidence: `make monitor-refresh` fetches read-only favorites and all purchased-product pages before recording one UTC snapshot; focused and full tests passed. No live call was made. Commit: `9213300`; native assessment medium, review not due.

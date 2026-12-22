@@ -59,13 +59,13 @@ make monitor-refresh
 
 ## Metro dedicated-test setup and evidence (operator-run)
 
-The `metro` optional extra contains the official MCP Python SDK v2.3.0 and the upstream server pinned to the commit above, including its `login` extra (`playwright`). The base project remains installable without this extra. Only after a dedicated Metro test account/session and isolated test cart are provisioned, choose a dedicated cookie-file path that is not the upstream default or a personal session, then set the environment and run the upstream login flow:
+The `metro` optional extra contains the official MCP Python SDK v2.3.0 and the upstream server pinned to the commit above, including its `login` extra (`playwright`). The base project remains installable without this extra. Only after a dedicated Metro test account/session and isolated test cart are provisioned, choose a dedicated cookie-file path that is not the upstream default or a personal session. The profile-aware target opens ordinary Chrome with a user-selected persistent profile; you handle login and CAPTCHA, and Chrome may autofill values saved through its own Password Manager. The wrapper does not type or inspect credentials. After login, the pinned upstream flow captures the cookies into the same dedicated cookie file and runs its silent-login check. Keep the profile directory outside the repository and do not share or commit it.
 
 ```sh
 export METRO_COOKIES_FILE="<dedicated-test-cookie-file-path>"
 export METRO_BANNER=metro
 export METRO_LANGUAGE=fr
-.venv/bin/metro-inc-mcp login --banner metro --cookies-file "$METRO_COOKIES_FILE"
+make metro-login-profile PROFILE_DIR="$HOME/Library/Application Support/Metro Grocery Profile"
 
 # Only after confirming the dedicated test session:
 export METRO_TEST_SESSION_CONFIRMED_FOR="$METRO_COOKIES_FILE"
