@@ -65,7 +65,7 @@ The `metro` optional extra contains the official MCP Python SDK v2.3.0 and the u
 export METRO_COOKIES_FILE="<dedicated-test-cookie-file-path>"
 export METRO_BANNER=metro
 export METRO_LANGUAGE=fr
-make metro-login-profile PROFILE_DIR="$HOME/Library/Application Support/Metro Grocery Profile"
+PROFILE_DIR="$HOME/Library/Application Support/Metro Grocery Profile" make metro-login-profile
 
 # Only after confirming the dedicated test session:
 export METRO_TEST_SESSION_CONFIRMED_FOR="$METRO_COOKIES_FILE"
