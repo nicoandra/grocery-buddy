@@ -47,7 +47,7 @@ Acceptance: capture read-only view responses as structured fixtures before imple
 
 ## Tasks
 
-- T1 | S1, S4 | inline; capture and validate read-only fixtures under `tests/fixtures/metro_mcp/` | done; fixture JSON and manifest verified; commit: TBD
+- T1 | S1, S4 | inline; capture and validate read-only fixtures under `tests/fixtures/metro_mcp/` | done; fixture JSON and manifest verified; commit: `1e8b2ce`
 - T2 | S1-S4 | inline after T1; add SQLite tables/storage and deterministic tests | in progress; focused and full suites passed; final commit/assessment pending; commit: TBD
 
 ## Log
@@ -71,4 +71,4 @@ Acceptance: capture read-only view responses as structured fixtures before imple
 - L12 — Added strict boolean-type assertions for extracted `on_sale` and `is_weighted`. A focused run failed because SQLite returned integer 0/1; storage now converts those extracted values back to Python booleans. Focused rerun and suite were pending at that point.
 - L13 — Focused GREEN after the boolean fix passed: 4 tests in 0.07s. Full suite and final whitespace checks were pending at that point.
 - L14 — Full suite passed: 46 tests and 13 subtests in 0.35s. `git diff --check` and explicit trailing-whitespace checks across all seven authored files passed. Forecast was 120–180 lines; current authored files total 435 lines excluding generated JSON. Slice boundary: T1 fixture/docs commit separate from T2 storage/tests commit; no publishing authorized.
-- L15 — Risk: none. Only new storage/test/fixture/task files were added; no shared existing behavior or contracts were changed.
+- L15 — T1 commit `1e8b2ce` was assessed at native risk medium because `tests/fixtures/metro_mcp/manifest.json` is a configuration change. Native `reviewDue` was false (`under_budget`), so no review was started. T2 adds a new module rather than modifying existing shared behavior; assess its committed slice separately.
