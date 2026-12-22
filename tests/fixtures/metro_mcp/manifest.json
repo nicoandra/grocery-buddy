@@ -1,0 +1,24 @@
+{
+  "captured_at_utc": "2026-12-22T03:53:26.223635+00:00",
+  "source": "Metro MCP structured tool responses",
+  "package_version": "0.5.0",
+  "package_commit": "49e081dd6022dc544549af6217c9a65017fc44fc",
+  "tools": {
+    "view_favorites": {
+      "arguments": {
+        "language": "fr"
+      },
+      "fixture": "view_favorites.fr.json",
+      "count": 19
+    },
+    "view_purchased_products": {
+      "arguments": {
+        "page": 1,
+        "language": "fr"
+      },
+      "fixture": "view_purchased_products.page-1.fr.json",
+      "count": 0,
+      "total": 0
+    }
+  }
+}
