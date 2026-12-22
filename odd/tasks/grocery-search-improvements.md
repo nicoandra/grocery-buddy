@@ -17,9 +17,9 @@ Base: clean feature branch at `b584e4b`; no pre-existing worktree changes.
 “So we need to update our documentation and progress.”
 
 ## Tasks
-- T1 | S1, S3 | Route: use Metro's pinned full-search tool and preserve its returned products | Verification: `tests/test_metro.py` 18 passed | Commit: pending
-- T2 | S2, S3 | Route: expose available product details in human output for Metro and Chez Duff, with focused tests; preserve non-search command output | Verification: `tests/test_cli.py` 13 passed; product/cart-list differential and persistent output tests passed | Commit: pending
-- T3 | S4 | Route: reconcile and update progress, feasibility, and verification documentation | Verification: JSON parse, `git diff --check`, and full suite passed | Commit: pending
+- T1 | S1, S3 | Route: use Metro's pinned full-search tool and preserve its returned products | Verification: `tests/test_metro.py` 18 passed | Commit: `f660650`
+- T2 | S2, S3 | Route: expose available product details in human output for Metro and Chez Duff, with focused tests; preserve non-search command output | Verification: `tests/test_cli.py` 13 passed; product/cart-list differential and persistent output tests passed | Commit: `f660650`
+- T3 | S4 | Route: reconcile and update progress, feasibility, and verification documentation | Verification: JSON parse, `git diff --check`, and full suite passed | Commit: `f660650`
 
 ## Log
 - L1:
@@ -34,3 +34,5 @@ Base: clean feature branch at `b584e4b`; no pre-existing worktree changes.
 - L6: User reports dedicated store 22/slot 15967105 setup and successful browser/MCP adds for `068100896343`, with quantity 2. User reports an earlier CLI search returned `4022`; browser search found no product, but the original query/output is not preserved. The earlier `4022` add HTTP 409 occurred before store selection, so it does not establish code invalidity. No live Metro search or cart mutation was made during this follow-up.
 - L7: README, PROGRESS, FEASIBILITY, and `verification/results.json` now distinguish the user-reported outcomes from mock-only full-search implementation evidence. The store-flow native R3-001 correction validation remains unresolved; these search changes are not yet committed or natively reviewed.
 - L8: Final checks after the persistent cart-list test passed: `.venv/bin/python -m json.tool verification/results.json`, `git diff --check`, and `.venv/bin/python -m pytest -q` (42 passed, 13 subtests). Independent verifier confirmed S1-S4 with no findings; package build was not verified because `build` and the backend module were unavailable, and no dependencies were installed.
+- L9: Search follow-up tasks T1-T3 were committed together as `f660650` (`feat(search): use Metro full search and enrich details`). This is a local commit; no push occurred. Native assessment for this high-risk shared-output change is still pending.
+- L10: Native review for `f660650` was approved and acknowledged. Its sole advisory was non-blocking: “Human-readable search prints catalog descriptions verbatim. A multiline description can place subsequent lines at the same indentation as genuine product rows, making catalog text look like a separate result. The baseline did not print descriptions in human-readable search. Indent every continuation line and escape terminal control characters before rendering.” No correction was opened.

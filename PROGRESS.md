@@ -4,7 +4,7 @@
 
 The evidence report is maintained in [`FEASIBILITY.md`](FEASIBILITY.md) and [`verification/results.json`](verification/results.json). Chez Duff remains **GO WITH LIMITATIONS** for public catalog/product data and a user-mediated browser handoff. Metro remains **REQUIRES FURTHER INVESTIGATION**: the two prior ordinary no-login search routes returned HTTP 403, and the new pinned MCP full-search path is only mock-tested. These findings are limited to the tested paths; they do not establish merchant-wide impossibility.
 
-T1, T3, and T5 are committed. T2's offline structured MCP adapter and safety follow-ups are committed as `0fdf60e`, `545283e`, and `3b85dcf`; the later pickup-store flow is local commit `b584e4b`. T6 is user-confirmed; a read-only cart listing returned three structured lines. The user reports selecting store 22 and slot 15967105, then successfully adding valid code `068100896343` through browser and MCP, with quantity 2. The user also reports an earlier CLI search returned `4022`, but the exact query/output is not preserved and browser search found no result; its earlier HTTP 409 happened before store selection, so it does not prove product invalidity. The store-flow commit's native R3-001 correction validation remains unresolved due to a stale-binding rejection. The current search follow-up changes are uncommitted; no push or new live search/cart call was made. Regenerate the cookie SHA-256 before any authorized future MCP call.
+T1, T3, and T5 are committed. T2's offline structured MCP adapter and safety follow-ups are committed as `0fdf60e`, `545283e`, and `3b85dcf`; the later pickup-store flow is local commit `b584e4b`. T6 is user-confirmed; a read-only cart listing returned three structured lines. The user reports selecting store 22 and slot 15967105, then successfully adding valid code `068100896343` through browser and MCP, with quantity 2. The user also reports an earlier CLI search returned `4022`, but the exact query/output is not preserved and browser search found no result; its earlier HTTP 409 happened before store selection, so it does not prove product invalidity. The store-flow commit's native R3-001 correction validation remains unresolved due to a stale-binding rejection. Search follow-up `f660650` was committed locally and its native review was approved and acknowledged; the review returned one non-blocking advisory (R1-001) about multiline/control characters in descriptions. No push or new live search/cart call was made. Regenerate the cookie SHA-256 before any authorized future MCP call.
 
 ## Work-unit commits
 
@@ -15,6 +15,7 @@ T1, T3, and T5 are committed. T2's offline structured MCP adapter and safety fol
 | T3 Chez Duff adapter | `70f6933` | UCP catalog adapter and browser-only cart-add handoff. |
 | T5 isolate shared CLI test | `ec43c3a` | Missing-adapter test mocks adapter resolution and cannot reach a live merchant. |
 | T4 final evidence/reporting | `68a3b5d` initial report; `eed78e0` final reconciliation | Evidence reconciled; live Metro search/authenticated-cart blockers are explicitly recorded. |
+| Search follow-up (feature spec T1–T3) | `f660650` | Metro pinned full search, richer search-only Metro/Duff details, and evidence reconciliation; tests pass, native review approved/acknowledged with non-blocking advisory R1-001; live Metro search remains unverified. |
 
 ## T2 offline implementation update
 
@@ -57,13 +58,14 @@ T1, T3, and T5 are committed. T2's offline structured MCP adapter and safety fol
 - Full suite: `.venv/bin/python -m pytest -q` — **40 passed, 11 subtests passed** after the R3-001 fail-closed correction (false/missing `store_changed` is rejected).
 - Differential check: these 13 `cli.main` argv forms matched base `HEAD` `0058238` stdout, stderr, and exit code: `search tomates --store metro --json`; `search tomates --json`; `search tomates --store metro`; `product metro p-1 --json`; `cart list metro --json`; `cart add metro p-1 --qty 2 --json`; `cart remove metro p-1 --json`; `verify --store metro --json`; `verify --json`; `search --help`; `product --help`; `cart --help`; `verify --help`. It preceded only the later test-only guard regression; production CLI code did not change after it. No live Metro tool was called.
 
-### Metro and Chez Duff search follow-up (uncommitted)
+### Metro and Chez Duff search follow-up (`f660650`; native review approved)
 
 - Metro now requests the pinned MCP `search_products` page 1 and returns all products in that page, rather than using `quick_search`. The exact full-search schema was confirmed from the pinned package source; live search remains unverified.
 - Human-readable search output now includes populated normalized fields (variant ID, description, package size, unit price, regular price, sale status, product URL, image URL) for Metro and Chez Duff. Missing fields are omitted; unknown availability remains explicitly unknown.
 - Test-first evidence: Metro full-search test was RED on the old `quick_search` tool and three-result cap, then GREEN. `tests/test_metro.py`: 18 passed. CLI detail tests for Metro and Duff plus the concise product-command baseline passed; `tests/test_cli.py`: 13 passed.
 - Differential comparison against a `b584e4b` archive in a temporary directory confirmed `product` and `cart list` stdout, stderr, and exit codes are unchanged with populated product detail fields. Full suite: `.venv/bin/python -m pytest -q` — **42 passed, 13 subtests passed**.
-- No live Metro search, cart mutation, or other merchant call was made during this change. Commit reference is pending.
+- No live Metro search, cart mutation, or other merchant call was made during this change. The work unit is committed locally as `f660650`; no push occurred.
+- Native review for `f660650` was approved and acknowledged. Its sole advisory was non-blocking: “Human-readable search prints catalog descriptions verbatim. A multiline description can place subsequent lines at the same indentation as genuine product rows, making catalog text look like a separate result. The baseline did not print descriptions in human-readable search. Indent every continuation line and escape terminal control characters before rendering.” No correction was opened.
 
 ## Live merchant evidence
 
