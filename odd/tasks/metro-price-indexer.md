@@ -57,7 +57,7 @@ Acceptance: let the user select a persistent Chrome profile; the user handles lo
 - T1 | S1, S4 | inline; capture and validate read-only fixtures under `tests/fixtures/metro_mcp/` | done; fixture JSON and manifest verified; commit: `1e8b2ce`
 - T2 | S1-S4 | inline after T1; add SQLite tables/storage and deterministic tests | done; focused and full suites passed; native assessment not due; commit: `b2898cc`
 - T3 | S1-S2 | inline; add a user-run live refresh command that appends complete read-only Metro observations to SQLite | done; focused/full checks passed; native assessment medium/not due; commit: `9213300`
-- T4 | S5 | inline; add an explicitly selected persistent Chrome-profile login wrapper while preserving manual authentication and cookie capture | in progress; Risk: item 2 (authentication/profile credential flow); commit: TBD
+- T4 | S5 | inline; add an explicitly selected persistent Chrome-profile login wrapper while preserving manual authentication and cookie capture | done; focused/full checks and independent verification passed; native review approved and acknowledged; Risk: item 2 (authentication/profile credential flow); commits: `7aaa503`, `40342bc`
 
 ## Log
 
@@ -85,3 +85,4 @@ Acceptance: let the user select a persistent Chrome profile; the user handles lo
 - L17 — User request verbatim: “but then i'll need to manually login every single day... if we allow the chrome profile to be selected we could make you click the dropdowns and fill in the values”
 - L18 — User decision verbatim: “We need a mix of both. A Chrome with Profile. I handle login and captcha, but with pre-filled values from the profile. Once I login, you take the Cookies as it happens now. So it's a mix of both; basically the same thing we have now, BUT WITH THE ADDITION OF PERSISTED PROFILE”
 - L19 — T3 implementation evidence: `make monitor-refresh` fetches read-only favorites and all purchased-product pages before recording one UTC snapshot; focused and full tests passed. No live call was made. Commit: `9213300`; native assessment medium, review not due.
+- L20 — T4 implementation evidence: selected profile is passed to ordinary Chrome, login/CAPTCHA remain manual, and the pinned upstream flow writes/checks the same dedicated cookies. Focused tests (3), full suite (57 + 13 subtests), and a dummy Make argv probe with literal `$` path components passed. No live Chrome or Metro call was made. Independent item-2 verification found no blockers. Native R1-001 path-expansion blocker was fixed in `40342bc`; review approved and was acknowledged. Non-blocking advisories R1-002, R1-003, and R2-001 were relayed to the user.
