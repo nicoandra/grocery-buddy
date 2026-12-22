@@ -63,6 +63,98 @@ class CliTests(TestCase):
         self.assertEqual(payload[0]["name"], "tomates")
         self.assertIsNone(payload[0]["price"])
 
+    def test_search_human_output_shows_available_details_for_metro_and_duff(self):
+        cases = (
+            (
+                "metro",
+                Product(
+                    store="metro",
+                    external_id="001234567890",
+                    name="Roma tomatoes",
+                    price=4.99,
+                    regular_price=5.99,
+                    currency="CAD",
+                    package_quantity=454,
+                    package_unit="g",
+                    unit_price=1.1,
+                    unit_price_unit="100 g",
+                    on_sale=True,
+                    url="https://metro.example/product/001234567890",
+                ),
+                (
+                    "454 g",
+                    "Unit price: CAD 1.1 /100 g",
+                    "Regular price: CAD 5.99",
+                    "On sale",
+                    "Product URL: https://metro.example/product/001234567890",
+                ),
+            ),
+            (
+                "duff",
+                Product(
+                    store="duff",
+                    external_id="product-10",
+                    variant_id="variant-20",
+                    name="Pâté de campagne",
+                    description="Pork pâté with herbs.",
+                    image_url="https://duff.example/pate.jpg",
+                    price=8.5,
+                    regular_price=10.0,
+                    currency="CAD",
+                    available=True,
+                    on_sale=True,
+                    url="https://duff.example/pate",
+                ),
+                (
+                    "Description: Pork pâté with herbs.",
+                    "Variant ID: variant-20",
+                    "Regular price: CAD 10",
+                    "On sale",
+                    "Product URL: https://duff.example/pate",
+                    "Image URL: https://duff.example/pate.jpg",
+                ),
+            ),
+        )
+
+        for store, product, expected in cases:
+            class SearchAdapter:
+                def search(self, query):
+                    return [product]
+
+            with self.subTest(store=store):
+                output = StringIO()
+                with patch("grocery.cli.get_adapter", return_value=SearchAdapter()):
+                    with redirect_stdout(output):
+                        result = main(["search", "pâté", "--store", store])
+                self.assertEqual(result, 0)
+                for detail in expected:
+                    self.assertIn(detail, output.getvalue())
+
+    def test_product_human_output_keeps_existing_concise_rendering(self):
+        product = Product(
+            store="metro",
+            external_id="p-1",
+            name="Tomates",
+            description="Full details should not spill into product output.",
+            price=4.0,
+            currency="CAD",
+            available=True,
+            package_quantity=454,
+            package_unit="g",
+            url="https://metro.example/product/p-1",
+        )
+
+        class ProductAdapter:
+            def get_product(self, product_id):
+                return product
+
+        output = StringIO()
+        with patch("grocery.cli.get_adapter", return_value=ProductAdapter()):
+            with redirect_stdout(output):
+                result = main(["product", "metro", "p-1"])
+        self.assertEqual(result, 0)
+        self.assertEqual(output.getvalue(), "- Tomates [metro:p-1] — CAD 4; available\n")
+
     def test_store_find_and_set_pickup_dispatch_separately_with_json_results(self):
         class StoreAdapter:
             def __init__(self):
@@ -153,7 +245,24 @@ class CliTests(TestCase):
         if cart_line_type is None:
             return
 
-        product = Product(store="metro", external_id="p-1", name="Tomates")
+        product = Product(
+            store="metro",
+            external_id="p-1",
+            variant_id="v-1",
+            name="Tomates",
+            description="Full product details belong to search output only.",
+            price=4.99,
+            regular_price=5.99,
+            currency="CAD",
+            available=True,
+            package_quantity=454,
+            package_unit="g",
+            unit_price=1.1,
+            unit_price_unit="100 g",
+            on_sale=True,
+            url="https://metro.example/product/p-1",
+            image_url="https://metro.example/product/p-1.jpg",
+        )
         line = cart_line_type(product=product, quantity=2)
 
         class CartAdapter:
@@ -175,8 +284,10 @@ class CliTests(TestCase):
             output = StringIO()
             with redirect_stdout(output):
                 main(["cart", "list", "metro"])
-        self.assertIn("Tomates", output.getvalue())
-        self.assertIn("quantity: 2", output.getvalue())
+        self.assertEqual(
+            output.getvalue(),
+            "- Tomates [metro:p-1] — CAD 4.99; available (quantity: 2)\n",
+        )
 
     def test_combined_search_keeps_success_when_one_store_is_unavailable(self):
         def get_store(store):

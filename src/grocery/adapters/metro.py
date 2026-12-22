@@ -15,7 +15,6 @@ from grocery.models import CartLine, Product
 
 
 _LANGUAGE = "fr"
-_SEARCH_LIMIT = 3
 _PRODUCT_CODE = re.compile(r"\d{1,14}\Z")
 _STORE_ID = re.compile(r"\d{1,8}\Z")
 _SIZE = re.compile(r"\s*(\d+(?:[.,]\d+)?)\s*(g|kg|ml|l)\s*\Z", re.IGNORECASE)
@@ -220,7 +219,7 @@ def _search_products(response: Mapping[str, object]) -> list[Product]:
         if type(response.get("total")) is int and response["total"] == 0:
             return []
         raise UnsupportedOperation("Metro MCP returned no products without confirming a zero-result search")
-    return [_product(value) for value in products[:_SEARCH_LIMIT]]
+    return [_product(value) for value in products]
 
 
 def _cart_line(value: object) -> CartLine:
@@ -255,7 +254,7 @@ class MetroAdapter:
         query = query.strip()
         if not query:
             raise UnsupportedOperation("Metro product search requires a non-empty query")
-        response = _call_tool("quick_search", {"query": query, "language": _LANGUAGE})
+        response = _call_tool("search_products", {"query": query, "page": 1, "language": _LANGUAGE})
         return _search_products(response)
 
     def find_stores(self, postal_code: str) -> Mapping[str, object]:

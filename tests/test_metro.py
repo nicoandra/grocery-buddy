@@ -91,7 +91,7 @@ class MetroAdapterTests(TestCase):
     def setUp(self):
         self.adapter = MetroAdapter()
 
-    def test_search_uses_structured_quick_search_and_maps_explicit_fields(self):
+    def test_search_uses_structured_full_search_and_maps_explicit_fields(self):
         products = [
             {
                 "code": "001234567890",
@@ -108,14 +108,14 @@ class MetroAdapterTests(TestCase):
             {"code": "000000000003", "name": "Produit trois"},
             {"code": "000000000004", "name": "Produit quatre"},
         ]
-        response = ToolResult({"query": "tomates", "language": "fr", "total": 4, "suggestions": [], "products": products})
+        response = ToolResult({"query": "tomates", "language": "fr", "page": 1, "total": 4, "products": products})
 
         with mock_mcp(response) as mcp:
             found = self.adapter.search("tomates")
 
-        self.assertEqual(mcp["calls"], [("quick_search", {"query": "tomates", "language": "fr"})])
+        self.assertEqual(mcp["calls"], [("search_products", {"query": "tomates", "page": 1, "language": "fr"})])
         self.assertEqual(mcp["lifecycle"], ["entered", "exited"])
-        self.assertEqual(len(found), 3)
+        self.assertEqual(len(found), 4)
         self.assertEqual(
             found[0],
             Product(

@@ -170,7 +170,7 @@ def _json_value(value: Any) -> Any:
     return value
 
 
-def _human_value(value: Any) -> str:
+def _human_value(value: Any, *, search_details: bool = False) -> str:
     if isinstance(value, CartLine):
         return f"{_human_value(value.product)} (quantity: {value.quantity})"
     if isinstance(value, Product):
@@ -187,7 +187,31 @@ def _human_value(value: Any) -> str:
             availability = "unavailable"
         else:
             availability = "availability unknown"
-        return f"- {name} [{value.store}:{identifier}] — {price}; {availability}"
+        summary = f"- {name} [{value.store}:{identifier}] — {price}; {availability}"
+        if not search_details:
+            return summary
+
+        details = []
+        if value.variant_id:
+            details.append(f"Variant ID: {value.variant_id}")
+        if value.description:
+            details.append(f"Description: {value.description}")
+        if value.package_quantity is not None and value.package_unit:
+            details.append(f"Package: {value.package_quantity:g} {value.package_unit}")
+        if value.unit_price is not None:
+            currency = f"{value.currency} " if value.currency else ""
+            unit = f" /{value.unit_price_unit}" if value.unit_price_unit else ""
+            details.append(f"Unit price: {currency}{value.unit_price:g}{unit}")
+        if value.regular_price is not None and value.regular_price != value.price:
+            currency = f"{value.currency} " if value.currency else ""
+            details.append(f"Regular price: {currency}{value.regular_price:g}")
+        if value.on_sale is True:
+            details.append("On sale")
+        if value.url:
+            details.append(f"Product URL: {value.url}")
+        if value.image_url:
+            details.append(f"Image URL: {value.image_url}")
+        return summary + "".join(f"\n  {detail}" for detail in details)
     if isinstance(value, Mapping):
         operation = value.get("operation")
         if (
@@ -201,9 +225,16 @@ def _human_value(value: Any) -> str:
             )
         if operation == "cart_remove":
             return f"Cart remove dispatched to {value['store']} for {value['product_id']}."
-        return "\n".join(f"{key}: {_human_value(item)}" for key, item in value.items())
+        return "\n".join(
+            f"{key}: {_human_value(item, search_details=search_details)}"
+            for key, item in value.items()
+        )
     if isinstance(value, Sequence) and not isinstance(value, (str, bytes, bytearray)):
-        return "\n".join(_human_value(item) for item in value) if value else "No results."
+        return (
+            "\n".join(_human_value(item, search_details=search_details) for item in value)
+            if value
+            else "No results."
+        )
     return str(value)
 
 
@@ -218,7 +249,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.as_json:
         print(json.dumps(_json_value(result), ensure_ascii=False, indent=2))
     else:
-        print(_human_value(result))
+        print(_human_value(result, search_details=args.command == "search"))
     return 2 if partial else 0
 
 
