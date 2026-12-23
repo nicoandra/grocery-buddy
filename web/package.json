@@ -1,0 +1,13 @@
+{
+  "name": "grocery-product-explorer",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.13"
+  },
+  "scripts": {
+    "dev": "node dev.mjs",
+    "build": "node build.mjs",
+    "test": "node --experimental-strip-types --test test/explorer.test.ts test/server.test.mjs"
+  }
+}

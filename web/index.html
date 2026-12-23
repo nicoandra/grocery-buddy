@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>Product explorer · Grocery</title>
+  <link rel="icon" href="/favicon.svg">
+  <link rel="stylesheet" href="/styles.css">
+  <script type="module" src="/src/main.js"></script>
+</head>
+<body>
+  <div class="app-shell" id="app-shell">
+    <aside class="sidebar" id="workspace-sidebar" aria-label="Workspace sidebar">
+      <a class="brand" href="/product-explorer" aria-label="Grocery product explorer home">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none"><path d="M5 17.5V12m7 5.5V6.5m7 11V9" stroke="currentColor" stroke-width="2.3" stroke-linecap="round"/><circle cx="5" cy="8" r="1.5" fill="#c5eadb"/><circle cx="19" cy="5" r="1.5" fill="#c5eadb"/></svg>
+        </span>
+        <span class="brand-name">Grocery <span class="brand-accent">watch</span></span>
+      </a>
+      <button class="collapse-button" id="nav-toggle" type="button" aria-expanded="true" aria-controls="workspace-navigation" aria-label="Collapse navigation">
+        <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m14.5 5-7 7 7 7" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        <span class="collapse-label">Collapse navigation</span>
+      </button>
+      <p class="nav-caption">Workspace</p>
+      <nav class="workspace-nav" id="workspace-navigation" aria-label="Workspace navigation">
+        <ul class="nav-list">
+          <li>
+            <a class="nav-item" href="/product-explorer" aria-current="page" aria-label="Explore products">
+              <span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none"><circle cx="10.8" cy="10.8" r="6.3" stroke="currentColor" stroke-width="1.8"/><path d="m15.5 15.5 4 4M8 10.8h5.6M10.8 8v5.6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></span>
+              <span class="nav-label">Explore products</span>
+            </a>
+          </li>
+          <li>
+            <button class="nav-item" type="button" disabled aria-label="Search products, coming later">
+              <span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none"><circle cx="10.8" cy="10.8" r="6.3" stroke="currentColor" stroke-width="1.8"/><path d="m15.5 15.5 4 4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></span>
+              <span class="nav-label">Search</span><span class="nav-future">Later</span>
+            </button>
+          </li>
+          <li>
+            <button class="nav-item" type="button" disabled aria-label="Cart, coming later">
+              <span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none"><path d="M4 5h2l1.5 10.2a1.5 1.5 0 0 0 1.5 1.3h8.8a1.5 1.5 0 0 0 1.5-1.2L20.5 9H7" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/><circle cx="10" cy="19.5" r="1.25" fill="currentColor"/><circle cx="17" cy="19.5" r="1.25" fill="currentColor"/></svg></span>
+              <span class="nav-label">Cart</span><span class="nav-future">Later</span>
+            </button>
+          </li>
+        </ul>
+      </nav>
+      <div class="sidebar-spacer"></div>
+      <div class="sidebar-note" aria-label="Read-only local snapshot. Refresh is a separate user-invoked task.">
+        <span class="status-dot" aria-hidden="true"></span>
+        <span class="sidebar-note-copy"><strong>Local snapshot</strong><small>Read-only data<br>Refresh is separate</small></span>
+      </div>
+    </aside>
+
+    <main class="main-content">
+      <header class="topbar">
+        <p class="breadcrumb">
+          <span class="context-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none"><path d="M4.5 9.5h15l-1.1 10h-12.8l-1.1-10Z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M8 9.5V7a4 4 0 0 1 8 0v2.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></span>
+          <span>Price desk</span><span class="breadcrumb-separator" aria-hidden="true">/</span><span class="breadcrumb-tail">Product explorer</span>
+        </p>
+        <div class="topbar-actions">
+          <p class="source-status" id="source-status" role="status" aria-live="polite">Connecting to the local read-only API…</p>
+          <button class="cart-button" type="button" disabled aria-label="Cart, coming later">Cart <span class="future-label">Coming later</span></button>
+        </div>
+      </header>
+
+      <div class="page">
+        <section class="page-heading" aria-labelledby="page-title">
+          <div>
+            <p class="eyebrow">Products in the local snapshot</p>
+            <h1 id="page-title">Explore product prices</h1>
+            <p class="page-subtitle">Browse captured listings and their observed price history.</p>
+          </div>
+          <p class="heading-note">
+            <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 3.5 19 6v5.4c0 4.4-2.8 7.7-7 9.1-4.2-1.4-7-4.7-7-9.1V6l7-2.5Z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="m8.7 12 2.1 2.1 4.5-4.6" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            <span>Listing observations, not checkout totals</span>
+          </p>
+        </section>
+
+        <div class="workspace">
+          <section class="panel products-panel" aria-labelledby="products-title">
+            <div class="products-head">
+              <div>
+                <h2 id="products-title">Products</h2>
+                <p id="product-count" aria-live="polite">Loading local snapshot…</p>
+              </div>
+            </div>
+            <label class="search-wrap">
+              <span class="sr-only">Search products. Unavailable until product search is implemented.</span>
+              <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.4" stroke="currentColor" stroke-width="1.8"/><path d="m15.5 15.5 4 4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+              <input id="product-search" type="search" autocomplete="off" placeholder="Search products · coming later" disabled>
+            </label>
+            <p class="list-caption" id="product-list-label">Latest observed listing</p>
+            <ul class="product-list" id="product-list" aria-labelledby="products-title product-count product-list-label" aria-describedby="product-list-note">
+              <li class="product-list-state"><p class="loading-message" role="status">Loading products…</p></li>
+            </ul>
+            <p class="list-footer" id="product-list-note">Listings are shown as captured. Package prices are not normalized per unit and should not be compared as unit prices.</p>
+          </section>
+
+          <section class="panel detail-panel" aria-labelledby="selected-title">
+            <div class="detail-top">
+              <div class="detail-heading">
+                <p class="detail-kicker">Selected product · latest observation</p>
+                <h2 id="selected-title">Choose a product</h2>
+                <p id="selected-code" class="detail-format">Select a product from the list to load its history.</p>
+              </div>
+              <button class="add-button" type="button" disabled aria-label="Add to cart, coming later">Add to cart <span>Coming later</span></button>
+            </div>
+
+            <div class="price-summary" aria-live="polite">
+              <div>
+                <p class="price-overline">Most recent observed listing</p>
+                <p class="price-number" id="selected-price">—</p>
+                <p class="price-basis" id="selected-observed">No product selected.</p>
+              </div>
+              <div class="price-tag">LISTING OBSERVATION<span>Not a price paid</span></div>
+            </div>
+            <p class="regular-price" id="selected-regular"></p>
+
+            <section class="chart-section" aria-labelledby="history-title">
+              <div class="chart-head">
+                <div>
+                  <h3 class="chart-title" id="history-title">Observed price history</h3>
+                  <p class="chart-subtitle">Captured listing amounts over time · no unit-price normalization</p>
+                </div>
+                <span class="history-count" id="history-count" aria-live="polite"></span>
+              </div>
+              <div class="chart-wrap">
+                <svg class="chart-svg" id="price-chart" viewBox="0 0 720 240" role="img" aria-labelledby="chart-title chart-description" hidden>
+                  <title id="chart-title">Product listing price history</title>
+                  <desc id="chart-description">The chart will appear after a product is selected.</desc>
+                </svg>
+                <p id="chart-empty" class="chart-empty" role="status" aria-live="polite">Select a product to view its listing history.</p>
+              </div>
+            </section>
+
+            <section class="observations-section" aria-labelledby="observations-title">
+              <div class="observation-head">
+                <h3 id="observations-title">Recent observations</h3>
+                <span>Captured time · source · listed amount</span>
+              </div>
+              <div id="observation-list" class="observation-list" aria-label="Recent observed listings">
+                <p class="loading-message">No product selected.</p>
+              </div>
+            </section>
+            <p class="detail-note">Each point is a captured storefront listing for the selected product, not a purchase or checkout record. No unit-price comparisons are made.</p>
+          </section>
+        </div>
+      </div>
+    </main>
+  </div>
+</body>
+</html>
