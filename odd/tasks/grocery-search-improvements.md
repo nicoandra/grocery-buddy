@@ -36,3 +36,16 @@ Base: clean feature branch at `b584e4b`; no pre-existing worktree changes.
 - L8: Final checks after the persistent cart-list test passed: `.venv/bin/python -m json.tool verification/results.json`, `git diff --check`, and `.venv/bin/python -m pytest -q` (42 passed, 13 subtests). Independent verifier confirmed S1-S4 with no findings; package build was not verified because `build` and the backend module were unavailable, and no dependencies were installed.
 - L9: Search follow-up tasks T1-T3 were committed together as `f660650` (`feat(search): use Metro full search and enrich details`). This is a local commit; no push occurred. Native assessment for this high-risk shared-output change is still pending.
 - L10: Native review for `f660650` was approved and acknowledged. Its sole advisory was non-blocking: “Human-readable search prints catalog descriptions verbatim. A multiline description can place subsequent lines at the same indentation as genuine product rows, making catalog text look like a separate result. The baseline did not print descriptions in human-readable search. Indent every continuation line and escape terminal control characters before rendering.” No correction was opened.
+- L11: Product pricing-schema decision (documentation only; this does not claim the adapter is implemented).
+
+  User request (verbatim):
+  ```
+  your logic isn't good. for the normal price we're losing the unit price basis and unit price; which is what allows for good comparison; specially between other products. see; a 60% discount on "orange juice 500ml" vs no discount on "orange juice 1L" , i might buy 2 500ml rather than 1L. and your "null" does not allow me to make that check.
+
+  so we need to complete as many fields. ie, the "min qty" of a non-promo is 1.
+  ```
+  User follow-up (verbatim):
+  ```
+  looks better now. document this decision
+  ```
+  Decision: all price entries use one uniform schema. A regular option has `min_quantity=1`; a multi-buy price option has its qualifying quantity (for example, 2). `total_price` is the cost for the option's minimum quantity. Every entry retains normalized `unit_price` and structured `unit_price_basis` when calculable, derived across the applicable quantity and package content (for 354 g cereal, normal $6.99 gives 1.97457627 / 100 g; promo $9 for 2 gives 1.27118644 / 100 g). Expiry is optional per option and is `null` only when not known or provided. Compare options against the requested basket quantity and compatible normalized physical units, not by blindly sorting displayed prices.
