@@ -38,13 +38,16 @@ S4: “Add to your TODO list:
 * Include the store name, now we have Metro but we might have other stores (specially IGA)
 * Remove "Products in the local snapshot"”
 
+S5: Selected option: “Extend storage, refresh, API, and UI”. Effect: “Persist authoritative store/product URL data, expose it through the API, and render store names and links. This expands the task across multiple layers.”
+
 ## Tasks
 
 - T1 [S1, S3] — Provide a local query-only API for product discovery and product price-history data backed by SQLite; enforce read-only database access and no write endpoints; keep Metro refresh user-invoked and separate. Route: `/product-explorer` data queries. Commit: `b8c5647` (`feat(api): add read-only monitor query API`).
-- T2 [S1, S2, S3] — Wire the product explorer to the read-only query API and show product prices over time; use existing project components/styles and preserve clear space for future product search, add-to-cart, and cart UI without implementing search behavior or cart mutations absent later approval. Route: `/product-explorer`. Status: done. Commit: pending (parent will record the UI work-unit commit hash after committing).
-- T3 [S1, S2] — Match the artboard's visual hierarchy and white/light-blue/greenish palette; make the screen responsive and accessible, including keyboard operation and an accessible summary/label for the price graph. Route: `/product-explorer`. Status: done. Commit: pending (parent will record the UI work-unit commit hash after committing).
-- T4 [S1, S3] — Verify read-only API/SQLite behavior, UI wiring, responsive layouts, accessibility, and visual fidelity against the artboard; verify the explorer does not trigger Metro refresh or mutate cart state. Route: `/product-explorer`. Status: done. Commit: pending (parent will record the UI work-unit commit hash after committing).
-- T5 [S4] — Apply the requested UI changes: make the left Products section independently scrollable; remove the listed copy; add a product store-page link and store name. Route: `/product-explorer`. Status: pending. Commit: pending.
+- T2 [S1, S2, S3] — Wire the product explorer to the read-only query API and show product prices over time; use existing project components/styles and preserve clear space for future product search, add-to-cart, and cart UI without implementing search behavior or cart mutations absent later approval. Route: `/product-explorer`. Status: done. Commit: `e15b95d`.
+- T3 [S1, S2] — Match the artboard's visual hierarchy and white/light-blue/greenish palette; make the screen responsive and accessible, including keyboard operation and an accessible summary/label for the price graph. Route: `/product-explorer`. Status: done. Commit: `e15b95d`.
+- T4 [S1, S3] — Verify read-only API/SQLite behavior, UI wiring, responsive layouts, accessibility, and visual fidelity against the artboard; verify the explorer does not trigger Metro refresh or mutate cart state. Route: `/product-explorer`. Status: done. Commit: `e15b95d`.
+- T5 [S5] — Persist explicit store identity and optional authoritative product URL through monitor storage, refresh, and API; add an additive nullable URL migration only if needed; never guess or construct product URLs. Route: `/product-explorer` data path. Status: in_progress. Commit: pending.
+- T6 [S4-S5] — Make the product list independently scrollable; remove all copy specified in S4; display the explicit store name and a product-page link using authoritative URL data. Route: `/product-explorer`. Status: pending until T5 is complete. Commit: pending.
 
 Risk (high): A localhost DB/API can still be reached by local processes or potentially induced requests from hostile web pages; restrict the service to loopback, constrain allowed origins/hosts, and expose only the required read-only query surface.
 
@@ -80,3 +83,7 @@ L4: Add to your TODO list:
 * Include a link to see the product in the store page.
 * Include the store name, now we have Metro but we might have other stores (specially IGA)
 * Remove "Products in the local snapshot"
+
+L5: “commit what we have. then implement the changes of your todo list”
+
+L6: User-selected option: “Extend storage, refresh, API, and UI”. Offered effect: “Persist authoritative store/product URL data, expose it through the API, and render store names and links. This expands the task across multiple layers.”
