@@ -7,7 +7,7 @@
   <title>Shelfwatch — Product explorer</title>
   <style>
     :root {
-      font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
       color: #183247;
       background: #f5f8fa;
       font-synthesis: none;
@@ -34,7 +34,7 @@
     body { margin: 0; min-width: 320px; min-height: 100vh; background: var(--canvas); }
     button, input { font: inherit; }
     button { color: inherit; }
-    button:focus-visible, input:focus-visible, a:focus-visible, [tabindex]:focus-visible {
+    button:focus-visible, input:focus-visible, select:focus-visible, a:focus-visible, [tabindex]:focus-visible {
       outline: 3px solid #1677a8;
       outline-offset: 3px;
     }
@@ -76,7 +76,7 @@
     .brand-name span { color: var(--green); }
     .nav-caption {
       margin: 0 10px 9px;
-      color: #647b89; font-size: 10px; font-weight: 750; letter-spacing: 1.15px;
+      color: #526d7c; font-size: 10px; font-weight: 750; letter-spacing: 1.15px;
       text-transform: uppercase;
     }
     .nav-list { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
@@ -101,7 +101,7 @@
     .nav-label { flex: 1; }
     .nav-count {
       min-width: 22px; padding: 2px 6px; text-align: center;
-      border-radius: 20px; color: #36586a; background: #dfeaf0;
+      border-radius: 20px; color: #405a6b; background: #eaf0f3;
       font-size: 11px; font-weight: 700;
     }
     .sidebar-spacer { flex: 1; min-height: 30px; }
@@ -137,20 +137,12 @@
       font-size: 11px; font-weight: 560; white-space: nowrap;
     }
     .sync-status .status-dot { margin: 0; width: 7px; height: 7px; flex-basis: 7px; box-shadow: none; }
-    .cart-button {
-      height: 36px; display: inline-flex; align-items: center; gap: 8px;
-      padding: 0 12px; color: #255a72; background: #fff; border: 1px solid #cfdfe6; border-radius: 9px;
-      cursor: pointer; font-size: 12px; font-weight: 680;
-    }
-    .cart-button:hover { border-color: #8db6c7; background: #f7fbfd; }
-    .cart-button svg { width: 16px; height: 16px; }
-    .cart-badge { min-width: 19px; padding: 1px 5px; border-radius: 12px; color: #fff; background: #2f7967; font-size: 10px; text-align: center; }
 
     .page { max-width: 1660px; margin: 0 auto; padding: 23px 30px 28px; }
     .page-heading { display: flex; align-items: flex-end; justify-content: space-between; gap: 24px; margin-bottom: 18px; }
     .eyebrow { margin-bottom: 6px; color: #50768a; font-size: 10px; font-weight: 760; letter-spacing: 1.1px; text-transform: uppercase; }
     h1 { margin: 0; color: var(--ink); font-size: 25px; line-height: 1.2; letter-spacing: -.7px; font-weight: 730; }
-    .page-subtitle { margin: 5px 0 0; color: var(--muted); font-size: 12px; line-height: 1.45; }
+    .page-subtitle { margin: 5px 0 0; color: #526d7c; font-size: 12px; line-height: 1.45; }
     .heading-note { display: flex; align-items: center; gap: 8px; padding-bottom: 3px; color: #536d7c; font-size: 11px; white-space: nowrap; }
     .heading-note svg { width: 15px; height: 15px; color: #42836e; }
     .workspace { display: grid; grid-template-columns: minmax(285px, 330px) minmax(0, 1fr); align-items: start; gap: 17px; }
@@ -167,8 +159,8 @@
       color: var(--ink); background: #fbfdfe; border: 1px solid #d7e2e8; border-radius: 8px;
       font-size: 12px;
     }
-    .search-input::placeholder { color: #637a89; opacity: 1; }
-    .search-input:focus { border-color: #71a9c1; background: #fff; }
+    .search-input::placeholder { color: #526d7c; opacity: 1; }
+    .search-input:focus { border-color: #1677a8; background: #fff; }
     .list-label { margin: 0 17px; padding: 11px 0 8px; border-top: 1px solid var(--line-soft); color: #607787; font-size: 10px; font-weight: 730; letter-spacing: .85px; text-transform: uppercase; }
     .product-list { display: grid; gap: 2px; padding: 0 8px 8px; }
     .product-row {
@@ -182,36 +174,29 @@
       width: 36px; height: 36px; display: grid; place-items: center; border: 1px solid rgba(25,67,86,.07); border-radius: 10px;
       font-size: 10px; font-weight: 770; letter-spacing: -.25px;
     }
-    .tone-apple { color: #287153; background: #e4f3e9; }
+    .tone-apple { color: #326854; background: #e1f2e9; }
     .tone-milk { color: #326f92; background: #e6f2f8; }
-    .tone-oil { color: #7b6935; background: #f5f0de; }
-    .tone-eggs { color: #8c6742; background: #f7eee2; }
-    .tone-spinach { color: #3f7657; background: #e8f2e7; }
-    .tone-salmon { color: #9b5b4d; background: #f8eae5; }
+    .tone-oil { color: #526d7c; background: #f0f3f5; }
+    .tone-eggs { color: #405a6b; background: #f8fafb; }
+    .tone-spinach { color: #376b5b; background: #eef7f2; }
+    .tone-salmon { color: #405a6b; background: #f0f3f5; }
     .product-copy { min-width: 0; }
     .product-title { display: block; overflow: hidden; color: #1d394d; font-size: 11.5px; font-weight: 680; text-overflow: ellipsis; white-space: nowrap; }
-    .product-format { display: block; margin-top: 3px; overflow: hidden; color: #5c7483; font-size: 10px; text-overflow: ellipsis; white-space: nowrap; }
-    .product-observation { display: block; margin-top: 3px; overflow: hidden; color: #68808e; font-size: 9px; text-overflow: ellipsis; white-space: nowrap; }
+    .product-format { display: block; margin-top: 3px; overflow: hidden; color: #526d7c; font-size: 10px; text-overflow: ellipsis; white-space: nowrap; }
+    .product-observation { display: block; margin-top: 3px; overflow: hidden; color: #526d7c; font-size: 9px; text-overflow: ellipsis; white-space: nowrap; }
     .product-price { align-self: start; padding-top: 1px; color: #1e4054; font-size: 12px; font-weight: 730; font-variant-numeric: tabular-nums; white-space: nowrap; }
     .list-footer { margin: 2px 15px 0; padding: 11px 2px 14px; border-top: 1px solid var(--line-soft); color: #607787; font-size: 10px; line-height: 1.5; }
-    .list-footer strong { color: #3c596a; }
+    .list-footer strong { color: #3c5869; }
     .empty-results { display: none; padding: 26px 16px; color: #536d7c; font-size: 12px; text-align: center; }
-    .empty-results strong { display: block; margin-bottom: 5px; color: #29485b; }
+    .empty-results strong { display: block; margin-bottom: 5px; color: #2c4a5c; }
 
     .detail-panel { padding: 0; }
     .detail-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 18px; padding: 18px 19px 14px; }
     .detail-heading { min-width: 0; }
     .detail-kicker { display: flex; align-items: center; gap: 7px; margin-bottom: 5px; color: #5c7788; font-size: 10px; font-weight: 700; letter-spacing: .65px; text-transform: uppercase; }
-    .detail-kicker .tiny-dot { width: 6px; height: 6px; border-radius: 50%; background: #39856e; }
+    .detail-kicker .tiny-dot { width: 6px; height: 6px; border-radius: 50%; background: #36876e; }
     .detail-heading h2 { overflow: hidden; margin: 0; color: #1b374b; font-size: 18px; letter-spacing: -.35px; text-overflow: ellipsis; white-space: nowrap; }
     .detail-format { margin: 4px 0 0; color: #607787; font-size: 11px; }
-    .add-button {
-      min-height: 36px; flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center; gap: 8px;
-      padding: 0 12px; border: 1px solid #2d7766; border-radius: 8px; color: #fff; background: #2f806b;
-      font-size: 11px; font-weight: 700; cursor: pointer; box-shadow: 0 2px 3px rgba(32,106,83,.12);
-    }
-    .add-button:hover { background: #276d5b; }
-    .add-button svg { width: 15px; height: 15px; }
     .price-summary {
       display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 12px;
       margin: 0 19px; padding: 13px 14px; border: 1px solid #dcebf0; border-radius: 10px; background: #f6fbfd;
@@ -228,14 +213,14 @@
     .chart-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 15px; margin-bottom: 4px; }
     .chart-title { margin: 0; color: #223f52; font-size: 12px; font-weight: 710; }
     .chart-subtitle { margin: 3px 0 0; color: #607787; font-size: 10px; }
-    .range-control { display: inline-flex; flex: 0 0 auto; padding: 2px; border: 1px solid #dce6eb; border-radius: 7px; background: #f8fafb; }
+    .range-control { display: inline-flex; flex: 0 0 auto; padding: 2px; border: 1px solid #dce6eb; border-radius: 8px; background: #f8fafb; }
     .range-button {
-      min-width: 37px; height: 25px; padding: 0 7px; border: 0; border-radius: 5px;
+      min-width: 37px; height: 25px; padding: 0 7px; border: 1px solid transparent; border-radius: 8px;
       color: #536d7c; background: transparent; font-size: 9px; font-weight: 680; cursor: pointer;
     }
-    .range-button[aria-pressed="true"] { color: #195d7f; background: #e7f3f7; box-shadow: inset 0 0 0 1px #d7eaf0; }
+    .range-button[aria-pressed="true"] { color: #155d80; background: #eaf5fa; border-color: #d7eaf0; }
     .chart-legend { display: flex; align-items: center; gap: 7px; margin: 9px 0 2px; color: #536d7c; font-size: 10px; }
-    .legend-line { width: 18px; height: 0; border-top: 2px solid #398c86; }
+    .legend-line { width: 18px; height: 0; border-top: 2px solid #3b8a83; }
     .chart-wrap { width: 100%; height: 218px; }
     .chart-svg { display: block; width: 100%; height: 100%; overflow: visible; }
     .chart-svg text { font-family: inherit; font-size: 9px; fill: #597483; font-variant-numeric: tabular-nums; }
@@ -254,40 +239,91 @@
     .observation-row { display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: center; gap: 10px; padding: 7px 0; border-top: 1px solid #f0f3f5; }
     .observation-meta { min-width: 0; }
     .observation-date { color: #3c5869; font-size: 10px; font-weight: 630; }
-    .observation-source { margin-top: 2px; color: #687f8c; font-size: 9px; }
+    .observation-source { margin-top: 2px; color: #526d7c; font-size: 9px; }
     .observation-value { color: #2c4a5c; font-size: 10px; font-weight: 720; font-variant-numeric: tabular-nums; }
     .detail-note {
       display: flex; align-items: flex-start; gap: 8px; margin: 9px 19px 15px; padding-top: 9px;
       border-top: 1px solid var(--line-soft); color: #536d7c; font-size: 9px; line-height: 1.45;
     }
-    .detail-note svg { width: 14px; height: 14px; flex: 0 0 14px; margin-top: 0; color: #557989; }
-    .detail-note strong { color: #375567; }
-    .toast {
-      position: fixed; z-index: 10; right: 24px; bottom: 22px; max-width: min(360px, calc(100vw - 32px));
-      padding: 11px 14px; border: 1px solid #b7d9ca; border-radius: 9px; color: #245a49; background: #f0faf4;
-      box-shadow: 0 8px 24px rgba(22,53,68,.12); font-size: 12px; font-weight: 620;
-    }
-    .toast[hidden] { display: none; }
+    .detail-note svg { width: 14px; height: 14px; flex: 0 0 14px; margin-top: 0; color: #526d7c; }
+    .detail-note strong { color: #3c5869; }
 
-    dialog {
-      width: min(430px, calc(100vw - 32px)); max-height: min(680px, calc(100vh - 32px));
-      padding: 0; color: var(--ink); border: 1px solid #d2e0e6; border-radius: 14px; background: #fff;
-      box-shadow: 0 24px 70px rgba(22,48,64,.25);
+    .detail-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 7px; }
+    .wishlist-state, .readiness-ready, .readiness-waiting, .match-pill, .batch-current, .batch-history {
+      display: inline-flex; align-items: center; gap: 5px; padding: 5px 8px; border: 1px solid #d8e7e6;
+      border-radius: 20px; color: #285c4f; background: #e8f5ef; font-size: 10px; font-weight: 680; white-space: nowrap;
     }
-    dialog::backdrop { background: rgba(22, 43, 56, .34); }
-    .dialog-head { display: flex; align-items: center; justify-content: space-between; padding: 17px 18px; border-bottom: 1px solid var(--line-soft); }
-    .dialog-head h2 { margin: 0; font-size: 16px; }
-    .dialog-close { width: 31px; height: 31px; display: grid; place-items: center; border: 1px solid #dce6eb; border-radius: 7px; background: #fff; color: #496477; cursor: pointer; }
-    .dialog-close svg { width: 15px; height: 15px; }
-    .cart-content { padding: 14px 18px 18px; }
-    .cart-empty { padding: 25px 10px; color: #5c7483; font-size: 12px; text-align: center; }
-    .cart-empty svg { display: block; width: 31px; height: 31px; margin: 0 auto 9px; color: #5c8799; }
-    .cart-empty strong { display: block; margin-bottom: 4px; color: #2d4b5d; font-size: 13px; }
-    .cart-line { display: grid; grid-template-columns: 1fr auto; gap: 10px; padding: 11px 0; border-bottom: 1px solid var(--line-soft); }
-    .cart-line strong { display: block; color: #29475a; font-size: 12px; }
-    .cart-line small { display: block; margin-top: 3px; color: #607787; font-size: 10px; }
-    .cart-line b { color: #28495b; font-size: 12px; }
-    .cart-footnote { margin: 12px 0 0; color: #5b7483; font-size: 10px; line-height: 1.5; }
+    .wishlist-edit-link, .wishlist-remove-button, .quick-add-button, .offer-save-button, .wishlist-save-button {
+      min-height: 36px; display: inline-flex; align-items: center; justify-content: center; padding: 0 10px;
+      border: 1px solid #cfdfe6; border-radius: 8px; color: #155d80; background: #fff;
+      font-size: 10px; font-weight: 680; text-decoration: none; cursor: pointer;
+    }
+    .wishlist-edit-link { background: #eaf5fa; border-color: #d5eaf2; }
+    .wishlist-remove-button { color: #405a6b; }
+    .wishlist-section { margin: 15px 19px; padding: 14px; border: 1px solid var(--line); border-radius: 10px; background: #fff; }
+    .wishlist-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+    .wishlist-kicker { margin: 0 0 4px; color: #50768a; font-size: 10px; font-weight: 760; letter-spacing: .85px; text-transform: uppercase; }
+    .wishlist-heading h3 { margin: 0; color: #223f52; font-size: 14px; font-weight: 720; }
+    .readiness-ready { flex: 0 0 auto; padding: 7px 10px; font-size: 11px; }
+    .readiness-waiting { color: #405a6b; border-color: #dce6eb; background: #f0f3f5; }
+    .readiness-copy { margin: 7px 0 0; color: #405a6b; font-size: 11px; line-height: 1.45; }
+    .identity-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 12px; margin: 12px 0; padding: 10px 0; border-top: 1px solid var(--line-soft); border-bottom: 1px solid var(--line-soft); }
+    .identity-grid div { min-width: 0; }
+    .identity-grid dt { color: #526d7c; font-size: 10px; font-weight: 680; }
+    .identity-grid dd { margin: 3px 0 0; color: #183247; font-size: 11px; line-height: 1.4; }
+    .identity-grid code { padding: 2px 6px; border: 1px solid #dce6eb; border-radius: 8px; color: #183247; background: #f5f8fa; font-family: inherit; font-size: 11px; font-variant-numeric: tabular-nums; font-weight: 730; }
+    .independence-note { margin: 0 0 12px; color: #405a6b; font-size: 10px; line-height: 1.45; }
+    .wishlist-editor-grid { display: grid; grid-template-columns: minmax(0, .8fr) minmax(0, 1.2fr); gap: 12px; }
+    .wishlist-section fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
+    .wishlist-section legend { margin-bottom: 7px; color: #223f52; font-size: 11px; font-weight: 720; }
+    .field-label { display: block; margin-bottom: 4px; color: #405a6b; font-size: 10px; font-weight: 680; }
+    .wishlist-section input[type="number"], .wishlist-section input[type="text"] {
+      width: 100%; min-width: 0; height: 38px; padding: 0 10px; border: 1px solid #d7e2e8; border-radius: 8px;
+      color: #183247; background: #fff; font-size: 12px; font-variant-numeric: tabular-nums;
+    }
+    .wishlist-section input[type="checkbox"], .wishlist-section input[type="radio"] { accent-color: #2376a3; }
+    .quantity-unit { display: block; margin-top: 3px; color: #526d7c; font-size: 10px; }
+    .mode-options { display: grid; gap: 6px; margin-top: 10px !important; }
+    .mode-choice { display: grid; grid-template-columns: 16px minmax(0, 1fr); align-items: start; gap: 7px; color: #183247; font-size: 11px; line-height: 1.4; }
+    .mode-choice input { margin: 2px 0 0; }
+    .mode-choice small { display: block; margin-top: 2px; color: #526d7c; font-size: 10px; }
+    .rule-list { display: grid; gap: 0; }
+    .rule-intro { margin: 0 0 4px; color: #405a6b; font-size: 10px; line-height: 1.4; }
+    .rule-option { display: grid; grid-template-columns: 16px minmax(0, 1fr) auto; align-items: start; gap: 7px; padding: 8px 0; border-top: 1px solid var(--line-soft); }
+    .rule-option > input { margin: 2px 0 0; }
+    .rule-name { color: #183247; font-size: 11px; font-weight: 680; }
+    .rule-detail { display: block; margin-top: 2px; color: #405a6b; font-size: 10px; line-height: 1.4; }
+    .match-pill { align-self: start; padding: 3px 6px; font-size: 9px; }
+    .wishlist-actions-row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+    .wishlist-save-button { color: #fff; border-color: #2f806b; background: #2f806b; }
+    .wishlist-save-button:hover { background: #2e7966; }
+    .offer-evidence { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line-soft); }
+    .offer-evidence h4, .waiting-card h4, .quick-add-card h3 { margin: 0; color: #223f52; font-size: 12px; font-weight: 720; }
+    .offer-evidence-intro { margin: 4px 0 10px; color: #405a6b; font-size: 10px; line-height: 1.45; }
+    .offer-entry-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 12px; }
+    .offer-current { margin-top: 10px; padding: 10px; border: 1px solid #d8e8e4; border-radius: 10px; background: #f8fcfa; }
+    .offer-current-head, .batch-row-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 10px; }
+    .offer-current strong, .batch-row strong { color: #183247; font-size: 11px; }
+    .batch-current { padding: 3px 6px; font-size: 9px; }
+    .offer-current p, .batch-row p { margin: 5px 0 0; color: #405a6b; font-size: 10px; line-height: 1.45; }
+    .intended-preview { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; margin-top: 10px; padding: 9px 10px; border: 1px solid #dcebf0; border-radius: 10px; color: #183247; background: #f6fbfd; }
+    .intended-preview strong { font-size: 11px; }
+    .intended-preview span { color: #405a6b; font-size: 10px; font-variant-numeric: tabular-nums; }
+    .offer-save-row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 9px; }
+    .offer-save-button { color: #155d80; background: #eaf5fa; border-color: #d5eaf2; }
+    .batch-history { color: #405a6b; border-color: #dce6eb; background: #f0f3f5; padding: 3px 6px; font-size: 9px; }
+    .batch-row { margin-top: 8px; padding: 9px 10px; border: 1px solid #dce6eb; border-radius: 10px; background: #fff; }
+    .offer-footnote { margin: 8px 0 0; color: #526d7c; font-size: 10px; line-height: 1.45; }
+    .rule-match-details { display: grid; gap: 6px; margin: 10px 0 0; padding: 0; list-style: none; }
+    .rule-match-details li { padding: 8px 9px; border-left: 2px solid #2e7966; border-radius: 8px; color: #405a6b; background: #f8fcfa; font-size: 10px; line-height: 1.45; }
+    .rule-match-details strong { color: #183247; }
+    .waiting-card { margin-top: 12px; padding: 10px; border: 1px solid #dce6eb; border-radius: 10px; background: #f8fafb; }
+    .waiting-card p { margin: 5px 0 0; color: #405a6b; font-size: 10px; line-height: 1.45; }
+    .waiting-card ul { display: grid; gap: 4px; margin: 8px 0 0; padding-left: 18px; color: #405a6b; font-size: 10px; line-height: 1.4; }
+    .waiting-card .readiness-waiting { margin-top: 7px; padding: 3px 6px; font-size: 9px; }
+    .quick-add-card { margin-top: 12px; padding: 10px; border: 1px solid #dcebf0; border-radius: 10px; background: #f6fbfd; }
+    .quick-add-card p { margin: 4px 0 8px; color: #405a6b; font-size: 10px; line-height: 1.4; }
+    .quick-add-button { color: #155d80; background: #fff; }
 
     .app-shell.is-collapsed { grid-template-columns: 76px minmax(0, 1fr); }
     .is-collapsed .sidebar { padding-right: 10px; padding-left: 10px; }
@@ -309,6 +345,7 @@
       .price-summary { margin-right: 14px; margin-left: 14px; }
       .observations { margin-right: 14px; margin-left: 14px; }
       .detail-note { margin-right: 14px; margin-left: 14px; }
+      .wishlist-section { margin-right: 14px; margin-left: 14px; }
     }
     @media (max-width: 760px) {
       .app-shell, .app-shell.is-collapsed { grid-template-columns: 62px minmax(0,1fr); }
@@ -324,7 +361,6 @@
       .context-icon { width: 24px; height: 24px; }
       .sync-status { display: none; }
       .topbar-actions { gap: 0; }
-      .cart-button { height: 33px; padding: 0 8px; }
       .page { padding: 17px 14px 22px; }
       .page-heading { align-items: flex-start; margin-bottom: 14px; }
       h1 { font-size: 21px; }
@@ -340,12 +376,13 @@
       .list-footer { display: none; }
       .detail-top { padding: 15px 13px 12px; }
       .detail-heading h2 { font-size: 16px; }
-      .add-button { gap: 5px; padding: 0 8px; font-size: 10px; }
       .price-summary { margin: 0 13px; padding: 11px; }
       .chart-section { padding-right: 13px; padding-left: 13px; }
       .chart-wrap { height: 190px; }
       .observations { margin-right: 13px; margin-left: 13px; }
       .detail-note { margin-right: 13px; margin-left: 13px; }
+      .wishlist-section { margin-right: 13px; margin-left: 13px; padding: 12px; }
+      .wishlist-editor-grid, .offer-entry-grid { grid-template-columns: minmax(0,1fr); }
     }
     @media (max-width: 430px) {
       .top-context .context-separator, .top-context .context-tail { display: none; }
@@ -355,6 +392,11 @@
       .product-price { grid-column: auto; margin: 0; padding-top: 1px; }
       .product-observation { display: block; }
       .range-button { min-width: 32px; padding: 0 5px; }
+      .wishlist-heading { flex-direction: column; }
+      .identity-grid { grid-template-columns: minmax(0,1fr); }
+      .rule-option { grid-template-columns: 16px minmax(0,1fr); }
+      .rule-option .match-pill { grid-column: 2; justify-self: start; }
+      .detail-actions { justify-content: flex-start; }
     }
     @media (prefers-reduced-motion: reduce) {
       *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
@@ -368,7 +410,7 @@
         <span class="brand-mark" aria-hidden="true">
           <svg viewBox="0 0 24 24" width="20" height="20" fill="none">
             <path d="M5 17.5V12m7 5.5V6.5m7 11V9" stroke="currentColor" stroke-width="2.3" stroke-linecap="round"/>
-            <circle cx="5" cy="8" r="1.5" fill="#c5eadb"/><circle cx="19" cy="5" r="1.5" fill="#c5eadb"/>
+            <circle cx="5" cy="8" r="1.5" fill="#b9d5ca"/><circle cx="19" cy="5" r="1.5" fill="#b9d5ca"/>
           </svg>
         </span>
         <span class="brand-name">shelf<span>watch</span></span>
@@ -384,16 +426,16 @@
             </button>
           </li>
           <li>
-            <button class="nav-item" type="button" aria-label="Saved products">
+            <button class="nav-item" type="button" aria-label="Monitor favorites; controls crawling and indexing">
               <span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none"><path d="M7 4.8h10a1.5 1.5 0 0 1 1.5 1.5v14l-6.5-3.8-6.5 3.8v-14A1.5 1.5 0 0 1 7 4.8Z" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><path d="M9 8h6" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></span>
-              <span class="nav-label">Saved products</span>
+              <span class="nav-label">Monitor favorites</span>
             </button>
           </li>
           <li>
-            <button class="nav-item" id="nav-cart" type="button" aria-label="Open cart">
-              <span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none"><path d="M4 5h2l1.5 10.2a1.5 1.5 0 0 0 1.5 1.3h8.8a1.5 1.5 0 0 0 1.5-1.2L20.5 9H7" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/><circle cx="10" cy="19.5" r="1.25" fill="currentColor"/><circle cx="17" cy="19.5" r="1.25" fill="currentColor"/></svg></span>
-              <span class="nav-label">My cart</span>
-              <span class="nav-count" id="nav-cart-count" aria-hidden="true">0</span>
+            <button class="nav-item" type="button" aria-label="Local wishlist">
+              <span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none"><path d="M7 4.8h10a1.5 1.5 0 0 1 1.5 1.5v14l-6.5-3.8-6.5 3.8v-14A1.5 1.5 0 0 1 7 4.8Z" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><path d="M9 8h6" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></span>
+              <span class="nav-label">Local wishlist</span>
+              <span class="nav-count" aria-hidden="true">3</span>
             </button>
           </li>
         </ul>
@@ -418,10 +460,6 @@
         </div>
         <div class="topbar-actions">
           <div class="sync-status"><span class="status-dot" aria-hidden="true"></span><span>Snapshot · 21 Mar 2025, 10:46 AM</span></div>
-          <button class="cart-button" id="top-cart" type="button" aria-haspopup="dialog" aria-controls="cart-dialog">
-            <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M4 5h2l1.5 10.2a1.5 1.5 0 0 0 1.5 1.3h8.8a1.5 1.5 0 0 0 1.5-1.2L20.5 9H7" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/><circle cx="10" cy="19.5" r="1.25" fill="currentColor"/><circle cx="17" cy="19.5" r="1.25" fill="currentColor"/></svg>
-            <span>Cart</span><span class="cart-badge" id="cart-count">0</span>
-          </button>
         </div>
       </header>
 
@@ -430,11 +468,11 @@
           <div>
             <div class="eyebrow">Your grocery watchlist</div>
             <h1 id="page-title">Explore product prices</h1>
-            <p class="page-subtitle">Compare what was listed over time, then add the products you want to your cart.</p>
+            <p class="page-subtitle">Compare captured listings, manage local wishlist rules, and review current offer evidence.</p>
           </div>
           <div class="heading-note">
             <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 3.5 19 6v5.4c0 4.4-2.8 7.7-7 9.1-4.2-1.4-7-4.7-7-9.1V6l7-2.5Z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="m8.7 12 2.1 2.1 4.5-4.6" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
-            <span>Listing observations, not checkout totals</span>
+            <span>Monitor history and local offers stay separate</span>
           </div>
         </section>
 
@@ -483,6 +521,11 @@
               </button>
             </div>
             <div class="empty-results" id="empty-results"><strong>No matching products</strong>Try a product name or category.</div>
+            <section class="quick-add-card" aria-labelledby="quick-add-title">
+              <h3 id="quick-add-title">Not on the wishlist</h3>
+              <p>Baby spinach · 142 g clamshell · latest listing CAD $3.99.</p>
+              <button class="quick-add-button" type="button">Add Baby spinach to wishlist</button>
+            </section>
             <p class="list-footer"><strong>Package listings are shown as captured.</strong> Size and unit vary by product; prices are not normalized per unit.</p>
           </section>
 
@@ -493,10 +536,10 @@
                 <h2 id="selected-product-title">Organic Gala apples</h2>
                 <p class="detail-format" id="selected-format">2 lb bag · Metro Online</p>
               </div>
-              <button class="add-button" id="add-to-cart" type="button">
-                <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></svg>
-                <span>Add to cart</span>
-              </button>
+              <div class="detail-actions" role="group" aria-label="Wishlist item actions">
+                <span class="wishlist-state">Saved to local wishlist</span>
+                <a class="wishlist-edit-link" href="#wishlist-settings">Edit wishlist item</a>
+              </div>
             </div>
 
             <div class="price-summary" aria-live="polite">
@@ -505,7 +548,7 @@
                 <div class="price-number" id="selected-price">$4.79</div>
                 <div class="price-basis" id="selected-basis">As listed for this 2 lb bag</div>
               </div>
-              <div class="price-tag">LISTING PRICE · CAD<span>Not a paid price</span></div>
+              <div class="price-tag">LISTING PRICE · CAD<span>Captured listing only</span></div>
             </div>
 
             <section class="chart-section" aria-labelledby="chart-title">
@@ -525,7 +568,7 @@
                 <svg class="chart-svg" id="price-chart" viewBox="0 0 680 225" role="img" aria-labelledby="chart-svg-title chart-svg-desc" preserveAspectRatio="none">
                   <title id="chart-svg-title">Organic Gala apples observed listing prices over 14 days</title>
                   <desc id="chart-svg-desc">A line chart of eight package-price observations from March 8 to March 21, 2025. The latest observed listing price is 4 dollars and 79 cents for a 2 pound bag.</desc>
-                  <defs><linearGradient id="chartFill" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#65b3a5" stop-opacity=".19"/><stop offset="100%" stop-color="#65b3a5" stop-opacity=".015"/></linearGradient></defs>
+                  <defs><linearGradient id="chartFill" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#3b8a83" stop-opacity=".19"/><stop offset="100%" stop-color="#3b8a83" stop-opacity=".015"/></linearGradient></defs>
                   <g id="chart-axis">
                     <line class="grid-line" x1="58" y1="19" x2="657" y2="19"/><line class="grid-line" x1="58" y1="57" x2="657" y2="57"/><line class="grid-line" x1="58" y1="95" x2="657" y2="95"/><line class="grid-line" x1="58" y1="133" x2="657" y2="133"/><line class="grid-line" x1="58" y1="171" x2="657" y2="171"/>
                     <text x="48" y="22" text-anchor="end">$5.50</text><text x="48" y="60" text-anchor="end">$5.00</text><text x="48" y="98" text-anchor="end">$4.50</text><text x="48" y="136" text-anchor="end">$4.00</text><text x="48" y="174" text-anchor="end">$3.50</text>
@@ -551,22 +594,102 @@
             </section>
             <p class="detail-note">
               <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="12" r="9" stroke="currentColor" stroke-width="1.6"/><path d="M12 10.5v5M12 7.7h.01" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
-              <span><strong>Reading this chart:</strong> each point is a captured storefront listing for the package shown above. These are observed prices—not purchase or checkout records.</span>
+              <span><strong>Reading this chart:</strong> each point is a captured storefront listing for the package shown above. Monitor observations stay separate from local offer entries.</span>
             </p>
+
+            <section class="wishlist-section" aria-labelledby="wishlist-title">
+              <div class="wishlist-heading">
+                <div>
+                  <p class="wishlist-kicker">Local wishlist · Organic Gala apples · saved item</p>
+                  <h3 id="wishlist-title">Readiness and saved intent</h3>
+                </div>
+                <div class="readiness-ready" role="status" aria-label="Ready: three enabled rules matched the latest observation">
+                  <strong>Ready</strong><span>3 rule matches</span>
+                </div>
+              </div>
+              <p class="readiness-copy">Add when convenient is ready when any enabled rule matches. These three methods run in parallel with OR semantics.</p>
+              <dl class="identity-grid">
+                <div><dt>Store key</dt><dd><code>metro</code> · Metro Online, Toronto, ON</dd></div>
+                <div><dt>Product code</dt><dd><code>000123</code> · preserved as a string</dd></div>
+                <div><dt>Monitor favorite</dt><dd>Yes · crawling and indexing only</dd></div>
+                <div><dt>Wishlist membership</dt><dd>Saved locally · desired quantity 3</dd></div>
+              </dl>
+              <p class="independence-note">Monitor favorites and wishlist membership are independent. Favorite changes affect crawling/indexing only; add, edit, and remove wishlist actions do not change favorite membership.</p>
+
+              <form id="wishlist-settings" aria-label="Edit Organic Gala apples wishlist settings">
+                <div class="wishlist-editor-grid">
+                  <fieldset>
+                    <legend>Saved intent</legend>
+                    <label class="field-label" for="desired-quantity">Desired quantity</label>
+                    <input id="desired-quantity" name="desired_quantity" type="number" min="1" step="1" value="3">
+                    <span class="quantity-unit">2 lb bags · saved quantity stays 3</span>
+                    <fieldset class="mode-options">
+                      <legend>Mode</legend>
+                      <label class="mode-choice"><input type="radio" name="wishlist-mode" value="add_now"><span>Add now<small>Ready immediately.</small></span></label>
+                      <label class="mode-choice"><input type="radio" name="wishlist-mode" value="when_convenient" checked><span>Add when convenient<small>Ready only after a rule matches.</small></span></label>
+                    </fieldset>
+                  </fieldset>
+                  <fieldset class="rule-list">
+                    <legend>Enabled rules · evaluated in parallel</legend>
+                    <p class="rule-intro">Any one match makes this item ready; all three are checked independently.</p>
+                    <label class="rule-option"><input type="checkbox" name="rules" value="target_total" checked><span><span class="rule-name">Target offer total</span><span class="rule-detail">Offer total ≤ CAD $17.00 for the derived quantity. Current CAD $16.00 matches.</span></span><span class="match-pill">Matched</span></label>
+                    <label class="rule-option"><input type="checkbox" name="rules" value="savings" checked><span><span class="rule-name">Savings</span><span class="rule-detail">At least 15% below the single-unit baseline total. Current savings: CAD $3.16 (16.5%).</span></span><span class="match-pill">Matched</span></label>
+                    <label class="rule-option"><input type="checkbox" name="rules" value="history_drop" checked><span><span class="rule-name">90-day history drop</span><span class="rule-detail">At least 8% below an eligible same-package observation. 19 Feb CAD $5.29 → 21 Mar CAD $4.79 (9.5%).</span></span><span class="match-pill">Matched</span></label>
+                  </fieldset>
+                </div>
+                <div class="wishlist-actions-row">
+                  <button class="wishlist-save-button" type="button">Save wishlist changes</button>
+                  <button class="wishlist-remove-button" type="button">Remove from wishlist</button>
+                </div>
+              </form>
+
+              <section class="offer-evidence" aria-labelledby="offer-entry-title">
+                <h4 id="offer-entry-title">Local offer entry · newest fetch</h4>
+                <p class="offer-evidence-intro">Enter the batch for this exact product-fetch observation. This is local only: no retailer calls, and offer details never change monitor history.</p>
+                <form aria-label="Add local offer details for the newest fetch">
+                <div class="offer-entry-grid">
+                  <div><label class="field-label" for="offer-minimum">Minimum quantity</label><input id="offer-minimum" name="minimum_quantity" type="number" min="1" step="1" value="2"><span class="quantity-unit">2 lb bags per offer</span></div>
+                  <div><label class="field-label" for="offer-total">Offer total</label><input id="offer-total" name="offer_total" type="number" min="0" step="0.01" value="16.00"><span class="quantity-unit">Total for derived intended quantity</span></div>
+                  <div><label class="field-label" for="unit-baseline">Single-unit baseline</label><input id="unit-baseline" name="single_unit_baseline" type="number" min="0" step="0.01" value="4.79"><span class="quantity-unit">Per 2 lb bag</span></div>
+                  <div><label class="field-label" for="offer-currency">Currency</label><input id="offer-currency" name="currency" type="text" maxlength="3" value="CAD" autocomplete="off"></div>
+                </div>
+                <div class="intended-preview" role="status" aria-label="Derived intended quantity is four bags">
+                  <strong>Before save · intended quantity: 4 bags</strong>
+                  <span>ceil(3 desired ÷ 2 minimum) × 2 = 4 · baseline total CAD $19.16</span>
+                </div>
+                <div class="offer-current">
+                  <div class="offer-current-head"><strong>Current batch · linked to newest fetch</strong><span class="batch-current">Current evidence</span></div>
+                  <p>Metro · code 000123 · fetch 21 Mar 2025, 10:42 AM · observation CAD $4.79. Batch recorded 10:45 AM: minimum 2, intended 4, offer total CAD $16.00, baseline CAD $4.79 per bag.</p>
+                </div>
+                <button class="offer-save-button" type="button">Save local offer batch for 21 Mar fetch</button>
+                </form>
+                <div class="batch-row">
+                  <div class="batch-row-head"><strong>Historical batch · 19 Mar 2025, 9:18 AM fetch</strong><span class="batch-history">Historical · not current</span></div>
+                  <p>Offer total CAD $15.20 for 4 bags; baseline CAD $4.69 per bag. Retained for history, but not eligible as target-total or savings evidence for the newest fetch.</p>
+                </div>
+                <p class="offer-footnote">Only the batch linked to the newest fetch can support target-total or savings. New fetches do not create or update local offer batches.</p>
+              </section>
+
+              <ul class="rule-match-details" aria-label="Ready rule evidence">
+                <li><strong>Target total matched:</strong> CAD $16.00 ≤ CAD $17.00 in the current batch linked to the 21 Mar 2025, 10:42 AM observation.</li>
+                <li><strong>Savings matched:</strong> 4 × CAD $4.79 baseline = CAD $19.16; CAD $19.16 − CAD $16.00 = CAD $3.16 (16.5%) for that same observation.</li>
+                <li><strong>History drop matched:</strong> 19 Feb 2025 CAD $5.29 → 21 Mar 2025 CAD $4.79, a 9.5% drop in the monitor's 90-day history.</li>
+              </ul>
+
+              <section class="waiting-card" aria-labelledby="waiting-title">
+                <div class="offer-current-head"><h4 id="waiting-title">2% milk · 2 L carton</h4><span class="readiness-waiting">Waiting · no rule matched</span></div>
+                <p>Metro Online's latest fetch was 21 Mar 2025, 10:39 AM and has no linked offer batch. The 19 Mar 2025, 9:11 AM batch is historical only.</p>
+                <ul>
+                  <li>Target-total and savings: no current offer evidence for the newest fetch.</li>
+                  <li>90-day history drop: CAD $5.99 to CAD $5.49 is 8.3%, below this item's 10% rule.</li>
+                </ul>
+              </section>
+            </section>
           </section>
         </div>
       </div>
     </main>
   </div>
-
-  <dialog id="cart-dialog" aria-labelledby="cart-title">
-    <div class="dialog-head"><h2 id="cart-title">My cart</h2><button class="dialog-close" id="close-cart" type="button" aria-label="Close cart"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button></div>
-    <div class="cart-content">
-      <div id="cart-items"></div>
-      <p class="cart-footnote">Cart prices reflect the latest observed listings and can change. No order has been placed.</p>
-    </div>
-  </dialog>
-  <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
 
   <script>
     (() => {
@@ -592,13 +715,8 @@
       const chartDesc = document.getElementById('chart-svg-desc');
       const chartAxis = document.getElementById('chart-axis');
       const chartSeries = document.getElementById('chart-series');
-      const cartDialog = document.getElementById('cart-dialog');
-      const cartItems = document.getElementById('cart-items');
-      const toast = document.getElementById('toast');
       let selectedIndex = 0;
       let rangeDays = 14;
-      let cart = [];
-      let toastTimer;
 
       const money = value => '$' + value.toFixed(2);
       const escapeText = value => String(value).replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]));
@@ -670,49 +788,7 @@
         drawChart(products[selectedIndex], rangeDays);
       }));
 
-      function showToast(message) {
-        toast.textContent = message;
-        toast.hidden = false;
-        clearTimeout(toastTimer);
-        toastTimer = setTimeout(() => { toast.hidden = true; }, 2600);
-      }
-      function renderCart() {
-        const count = cart.reduce((total, item) => total + item.quantity, 0);
-        document.getElementById('cart-count').textContent = String(count);
-        document.getElementById('nav-cart-count').textContent = String(count);
-        cartItems.replaceChildren();
-        if (!cart.length) {
-          const empty = document.createElement('div');
-          empty.className = 'cart-empty';
-          empty.innerHTML = '<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M4 5h2l1.5 10.2a1.5 1.5 0 0 0 1.5 1.3h8.8a1.5 1.5 0 0 0 1.5-1.2L20.5 9H7" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/><circle cx="10" cy="19.5" r="1.2" fill="currentColor"/><circle cx="17" cy="19.5" r="1.2" fill="currentColor"/></svg><strong>Your cart is empty</strong>Add a product from its price detail to start a list.';
-          cartItems.append(empty);
-          return;
-        }
-        cart.forEach(item => {
-          const product = products[item.index];
-          const line = document.createElement('div');
-          line.className = 'cart-line';
-          line.innerHTML = `<div><strong>${escapeText(product.name)} <span aria-label="quantity ${item.quantity}">× ${item.quantity}</span></strong><small>${escapeText(product.format)} · latest observed listing</small></div><b>${money(product.price * item.quantity)}</b>`;
-          cartItems.append(line);
-        });
-      }
-      function openCart() {
-        renderCart();
-        if (!cartDialog.open) cartDialog.showModal();
-      }
-      document.getElementById('add-to-cart').addEventListener('click', () => {
-        const existing = cart.find(item => item.index === selectedIndex);
-        if (existing) existing.quantity += 1;
-        else cart.push({ index: selectedIndex, quantity: 1 });
-        renderCart();
-        showToast(`${products[selectedIndex].name} added to cart`);
-      });
-      document.getElementById('top-cart').addEventListener('click', openCart);
-      document.getElementById('nav-cart').addEventListener('click', openCart);
-      document.getElementById('close-cart').addEventListener('click', () => cartDialog.close());
-      cartDialog.addEventListener('click', event => { if (event.target === cartDialog) cartDialog.close(); });
       selectProduct(0);
-      renderCart();
     })();
   </script>
 </body>

@@ -135,3 +135,5 @@ L15: Confirmed the T3 implementation split: T3a is a separate loopback-only Pyth
 L16: T3a’s native review approved the candidate with three non-blocking advisory findings: `R1-001`, `R2-001`, and `R3-001`.
 
 L17: `design/metro-watchlist-dashboard/` is linked to the tracked feature `odd/tasks/local-shopping-watchlist.md`. Chosen artboard: `02-product-explorer.html`. Alternatives: `01-chart-first.html` and `03-calm-overview.html`.
+
+L18: Updated the 02 Product Explorer artboard for the T3b local wishlist/readiness flow. 01 and 03 remain alternatives.
