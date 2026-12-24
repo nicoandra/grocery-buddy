@@ -9,6 +9,7 @@ from pathlib import Path
 from grocery.adapters.base import UnsupportedOperation
 from grocery.adapters.metro import MetroAdapter
 from grocery.storage import SQLiteMonitorStore
+from grocery.wishlist import SQLiteWishlistStore
 
 _DEFAULT_DATABASE_PATH = ".local/metro-monitor.sqlite3"
 
@@ -36,6 +37,7 @@ def refresh_monitor(
         ],
         observed_at=captured_at,
     )
+    SQLiteWishlistStore(database_path).sync_favorites(favorites_response)
     note = favorites_response.get("note")
     return {
         "database": str(Path(database_path)),

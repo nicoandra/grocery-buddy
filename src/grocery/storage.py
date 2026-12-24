@@ -132,6 +132,19 @@ class SQLiteMonitorStore:
         batches = [self._prepare_response(tool_name, response) for tool_name, response in responses]
         with self._connection() as connection:
             for source, prepared in batches:
+                if source == "favorites":
+                    current_codes = {item[0] for item in prepared}
+                    previous_favorites = connection.execute(
+                        """SELECT product_code FROM monitor_source
+                           WHERE store = 'metro' AND source = 'favorites'"""
+                    ).fetchall()
+                    for previous in previous_favorites:
+                        if previous["product_code"] not in current_codes:
+                            connection.execute(
+                                """DELETE FROM monitor_source
+                                   WHERE store = 'metro' AND product_code = ? AND source = 'favorites'""",
+                                (previous["product_code"],),
+                            )
                 for code, name, saved_quantity, price_minor, regular_price_minor, on_sale, payload_json in prepared:
                     connection.execute(
                         """INSERT INTO monitor_product (store, product_code, name, first_seen_at, last_seen_at)

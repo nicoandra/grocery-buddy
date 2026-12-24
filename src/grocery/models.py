@@ -28,6 +28,16 @@ class Product:
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
+class WishlistItem:
+    store: str
+    product_code: str
+    desired_quantity: int
+
+    def to_dict(self) -> dict[str, object]:
+        return asdict(self)
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
 class CartLine:
     product: Product
     quantity: int
