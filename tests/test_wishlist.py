@@ -1,3 +1,4 @@
+import sqlite3
 import tempfile
 import unittest
 from datetime import datetime, timedelta, timezone
@@ -63,6 +64,63 @@ class SQLiteWishlistStoreTests(unittest.TestCase):
         self.assertEqual(
             self.store.list_items(),
             [WishlistItem(store="metro", product_code="00123", desired_quantity=7)],
+        )
+
+    def test_monitor_and_wishlist_favorite_state_roll_back_together(self):
+        observed_at = datetime(2025, 1, 2, 3, 4, 5, tzinfo=timezone.utc)
+        favorite = {"code": "00123", "name": "Product", "price": "2.99", "quantity": 2}
+        refresh_monitor(
+            self.database_path,
+            adapter=_FakeMetroAdapter([favorite], []),
+            observed_at=observed_at,
+        )
+        with sqlite3.connect(self.database_path) as connection:
+            connection.execute(
+                """CREATE TRIGGER fail_favorite_state_update
+                   BEFORE UPDATE OF is_favorite ON wishlist_favorite_state
+                   WHEN OLD.is_favorite = 1 AND NEW.is_favorite = 0
+                   BEGIN SELECT RAISE(ABORT, 'injected state failure'); END"""
+            )
+
+        with self.assertRaisesRegex(sqlite3.IntegrityError, "injected state failure"):
+            refresh_monitor(
+                self.database_path,
+                adapter=_FakeMetroAdapter([], []),
+                observed_at=observed_at + timedelta(minutes=1),
+            )
+
+        monitor = SQLiteMonitorStore(self.database_path)
+        self.assertEqual(monitor.list_monitored_products()[0]["sources"][0]["source"], "favorites")
+        self.assertEqual(
+            self.store.list_items(),
+            [WishlistItem(store="metro", product_code="00123", desired_quantity=2)],
+        )
+        with sqlite3.connect(self.database_path) as connection:
+            state = connection.execute(
+                "SELECT is_favorite FROM wishlist_favorite_state WHERE store = 'metro' AND product_code = '00123'"
+            ).fetchone()
+        self.assertEqual(state, (1,))
+
+    def test_first_refresh_preserves_quantity_for_preexisting_favorite(self):
+        observed_at = datetime(2025, 1, 2, 3, 4, 5, tzinfo=timezone.utc)
+        favorite = {"code": "00123", "name": "Product", "price": "2.99", "quantity": 2}
+        monitor = SQLiteMonitorStore(self.database_path)
+        monitor.ingest_response(
+            "view_favorites",
+            {"favorites": [favorite]},
+            observed_at=observed_at,
+        )
+        self.store.add_or_update_item("metro", "00123", 4)
+
+        refresh_monitor(
+            self.database_path,
+            adapter=_FakeMetroAdapter([favorite], []),
+            observed_at=observed_at + timedelta(minutes=1),
+        )
+
+        self.assertEqual(
+            self.store.list_items(),
+            [WishlistItem(store="metro", product_code="00123", desired_quantity=4)],
         )
 
     def test_monitor_refresh_preserves_history_and_syncs_favorite_boundaries(self):

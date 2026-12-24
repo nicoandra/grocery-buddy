@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import sqlite3
 from collections.abc import Iterator, Mapping, Sequence
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from pathlib import Path
 
 from grocery.models import WishlistItem
@@ -82,7 +82,13 @@ class SQLiteWishlistStore:
             for row in rows
         ]
 
-    def sync_favorites(self, response: Mapping[str, object]) -> None:
+    def sync_favorites(
+        self,
+        response: Mapping[str, object],
+        *,
+        connection: sqlite3.Connection | None = None,
+        initialize_state: bool = True,
+    ) -> None:
         """Apply one complete favorite snapshot without replaying unchanged items."""
         products = response.get("favorites")
         if not isinstance(products, Sequence) or isinstance(products, (str, bytes, bytearray)):
@@ -109,8 +115,11 @@ class SQLiteWishlistStore:
                 raise ValueError(f"favorite quantity for product {product_code} must be a positive integer")
             favorites.append((product_code, desired_quantity))
 
-        current_codes = {product_code for product_code, _ in favorites}
-        with self._connection() as connection:
+        transaction = self._connection() if connection is None else nullcontext(connection)
+        with transaction as connection:
+            if initialize_state:
+                self.initialize_transition_state(connection)
+            current_codes = {product_code for product_code, _ in favorites}
             active_rows = connection.execute(
                 """SELECT product_code FROM wishlist_favorite_state
                    WHERE store = 'metro' AND is_favorite = 1"""
@@ -142,6 +151,22 @@ class SQLiteWishlistStore:
                        ON CONFLICT (store, product_code) DO UPDATE SET is_favorite = 1""",
                     (product_code,),
                 )
+
+    def initialize_transition_state(self, connection: sqlite3.Connection) -> None:
+        monitored_sources = connection.execute(
+            "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'monitor_source'"
+        ).fetchone()
+        if monitored_sources is None:
+            return
+        tracked_state = connection.execute(
+            "SELECT 1 FROM wishlist_favorite_state LIMIT 1"
+        ).fetchone()
+        if tracked_state is None:
+            connection.execute(
+                """INSERT INTO wishlist_favorite_state (store, product_code, is_favorite)
+                   SELECT store, product_code, 1 FROM monitor_source
+                   WHERE store = 'metro' AND source = 'favorites'"""
+            )
 
     @staticmethod
     def _validate_identity(store: str, product_code: str) -> None:
