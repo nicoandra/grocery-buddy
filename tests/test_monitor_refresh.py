@@ -25,21 +25,19 @@ def _product(code, price):
 
 
 class _FakeMetroAdapter:
-    def __init__(self, favorites, purchased_pages):
+    def __init__(self, favorites, purchased_response=None, total=0, pages=1, error=None):
         self.favorites = favorites
-        self.purchased_pages = purchased_pages
+        self.purchased_response = purchased_response
+        self.total = total
+        self.pages = pages
+        self.error = error
         self.calls = []
 
-    def view_favorites(self):
-        self.calls.append(("view_favorites", None))
-        return self.favorites
-
-    def view_purchased_products(self, page):
-        self.calls.append(("view_purchased_products", page))
-        result = self.purchased_pages[page]
-        if isinstance(result, Exception):
-            raise result
-        return result
+    def view_monitor_snapshot(self):
+        self.calls.append(("view_monitor_snapshot", None))
+        if self.error is not None:
+            raise self.error
+        return self.favorites, self.purchased_response, self.total, self.pages
 
 
 class MetroMonitorRefreshTests(unittest.TestCase):
@@ -54,19 +52,16 @@ class MetroMonitorRefreshTests(unittest.TestCase):
     def test_refresh_stores_favorites_and_all_purchased_pages_at_one_timestamp(self):
         adapter = _FakeMetroAdapter(
             {"favorites": [{**_product("0001", "2.99"), "quantity": 2}], "note": "Favorites may be stale."},
-            {
-                1: {"language": "fr", "page": 1, "total": 2, "products": [_product("0002", "3.50")]},
-                2: {"language": "fr", "page": 2, "total": 2, "products": [_product("0003", "4.25")]},
-            },
+            {"language": "fr", "page": 1, "total": 2, "products": [
+                _product("0002", "3.50"), _product("0003", "4.25"),
+            ]},
+            total=2,
+            pages=2,
         )
 
         result = refresh_monitor(self.database_path, adapter=adapter, observed_at=self.observed_at)
 
-        self.assertEqual(adapter.calls, [
-            ("view_favorites", None),
-            ("view_purchased_products", 1),
-            ("view_purchased_products", 2),
-        ])
+        self.assertEqual(adapter.calls, [("view_monitor_snapshot", None)])
         self.assertEqual(result["favorites"]["products_observed"], 1)
         self.assertEqual(result["favorites"]["freshness_note"], "Favorites may be stale.")
         self.assertEqual(result["purchased"], {"products_observed": 2, "total_products": 2, "pages_fetched": 2})
@@ -77,21 +72,20 @@ class MetroMonitorRefreshTests(unittest.TestCase):
     def test_zero_purchased_total_is_a_complete_first_page(self):
         adapter = _FakeMetroAdapter(
             {"favorites": [], "note": "Favorites may be stale."},
-            {1: {"language": "fr", "page": 1, "total": 0, "products": []}},
+            {"language": "fr", "page": 1, "total": 0, "products": []},
+            total=0,
+            pages=1,
         )
 
         result = refresh_monitor(self.database_path, adapter=adapter, observed_at=self.observed_at)
 
-        self.assertEqual(adapter.calls, [("view_favorites", None), ("view_purchased_products", 1)])
+        self.assertEqual(adapter.calls, [("view_monitor_snapshot", None)])
         self.assertEqual(result["purchased"], {"products_observed": 0, "total_products": 0, "pages_fetched": 1})
 
     def test_incomplete_purchase_pagination_fails_before_persisting_any_source(self):
         adapter = _FakeMetroAdapter(
             {"favorites": [{**_product("0001", "2.99"), "quantity": 1}], "note": "Favorites may be stale."},
-            {
-                1: {"language": "fr", "page": 1, "total": 2, "products": [_product("0002", "3.50")]},
-                2: {"language": "fr", "page": 2, "total": 2, "products": []},
-            },
+            error=UnsupportedOperation("Metro purchased-products pagination is incomplete"),
         )
 
         with self.assertRaisesRegex(UnsupportedOperation, "incomplete"):
@@ -99,10 +93,23 @@ class MetroMonitorRefreshTests(unittest.TestCase):
 
         self.assertEqual(SQLiteMonitorStore(self.database_path).list_monitored_products(), [])
 
+    def test_invalid_purchased_product_does_not_persist_favorites(self):
+        adapter = _FakeMetroAdapter(
+            {"favorites": [{**_product("0001", "2.99"), "quantity": 1}], "note": None},
+            {"language": "fr", "page": 1, "total": 1, "products": [{"code": "0002"}]},
+            total=1,
+            pages=1,
+        )
+
+        with self.assertRaisesRegex(ValueError, "must have a name"):
+            refresh_monitor(self.database_path, adapter=adapter, observed_at=self.observed_at)
+
+        self.assertEqual(SQLiteMonitorStore(self.database_path).list_monitored_products(), [])
+
     def test_unknown_purchased_total_fails_closed_before_persisting(self):
         adapter = _FakeMetroAdapter(
             {"favorites": [{**_product("0001", "2.99"), "quantity": 1}], "note": "Favorites may be stale."},
-            {1: {"language": "fr", "page": 1, "total": None, "products": [_product("0002", "3.50")]}},
+            error=UnsupportedOperation("Metro purchased-products total was missing or invalid"),
         )
 
         with self.assertRaisesRegex(UnsupportedOperation, "total"):
@@ -113,7 +120,9 @@ class MetroMonitorRefreshTests(unittest.TestCase):
     def test_command_prints_json_summary_without_live_mcp(self):
         adapter = _FakeMetroAdapter(
             {"favorites": [{**_product("0001", "2.99"), "quantity": 1}], "note": "Favorites may be stale."},
-            {1: {"language": "fr", "page": 1, "total": 0, "products": []}},
+            {"language": "fr", "page": 1, "total": 0, "products": []},
+            total=0,
+            pages=1,
         )
         output = StringIO()
 

@@ -1,4 +1,7 @@
 import asyncio
+import hashlib
+import os
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -106,3 +109,154 @@ class MetroLoginProfileTests(unittest.TestCase):
                 "--profile-dir", "/tmp/grocery-metro-profile-test",
                 "--cookies-file", str(default_cookies),
             ], login_module=upstream)
+
+    def test_make_login_profile_uses_defaults_and_preserves_literal_dollars(self):
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            root = Path(temporary_directory)
+            capture = root / "arguments.txt"
+            fake_python = root / "fake-python"
+            fake_python.write_text(
+                "#!/bin/sh\n"
+                "printf '%s\\n' \"$@\" > \"$CAPTURE_PATH\"\n"
+            )
+            fake_python.chmod(0o700)
+            environment = os.environ.copy()
+            environment.update({"HOME": str(root), "PYTHON": str(fake_python), "CAPTURE_PATH": str(capture)})
+
+            result = subprocess.run(["make", "metro-login-profile"], cwd=Path(__file__).parents[1], env=environment, capture_output=True, text=True, check=False)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(capture.read_text().splitlines(), [
+                "-m", "grocery.metro_login_profile", "--profile-dir",
+                str(root / "Library/Application Support/Metro Grocery Profile"),
+                "--cookies-file", str(root / ".config/grocery-metro-test/cookies.json"),
+            ])
+
+            profile = str(root / "profile$literal")
+            cookies = str(root / "cookies$literal.json")
+            environment.update({"PROFILE_DIR": profile, "METRO_COOKIES_FILE": cookies})
+            result = subprocess.run(["make", "metro-login-profile"], cwd=Path(__file__).parents[1], env=environment, capture_output=True, text=True, check=False)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(capture.read_text().splitlines(), [
+                "-m", "grocery.metro_login_profile", "--profile-dir", profile,
+                "--cookies-file", cookies,
+            ])
+
+    def test_make_session_check_computes_fresh_guard_for_read_only_cart_list(self):
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            root = Path(temporary_directory)
+            cookie_file = root / "metro$session" / "cookies.json"
+            cookie_file.parent.mkdir()
+            payload = b"test-only-cookie-placeholder"
+            cookie_file.write_bytes(payload)
+            capture = root / "arguments-and-env.txt"
+            fake_grocery = root / "fake-grocery"
+            fake_grocery.write_text(
+                "#!/bin/sh\n"
+                "printf '%s\\n' \"$METRO_COOKIES_FILE\" "
+                "\"$METRO_TEST_SESSION_CONFIRMED_FOR\" \"$METRO_TEST_SESSION_CONFIRMED_SHA256\" "
+                "\"$METRO_BANNER\" \"$METRO_LANGUAGE\" \"$@\" > \"$CAPTURE_PATH\"\n"
+            )
+            fake_grocery.chmod(0o700)
+            environment = os.environ.copy()
+            environment.update({
+                "HOME": str(root), "GROCERY": str(fake_grocery), "CAPTURE_PATH": str(capture),
+                "METRO_COOKIES_FILE": str(cookie_file), "METRO_BANNER": "wrong", "METRO_LANGUAGE": "en",
+            })
+
+            result = subprocess.run(["make", "metro-session-check"], cwd=Path(__file__).parents[1], env=environment, input="y\n", capture_output=True, text=True, check=False)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertNotIn(payload.decode(), result.stdout + result.stderr)
+            self.assertNotIn(hashlib.sha256(payload).hexdigest(), result.stdout + result.stderr)
+            captured = capture.read_text()
+            self.assertEqual(captured.splitlines(), [
+                str(cookie_file), str(cookie_file), hashlib.sha256(payload).hexdigest(),
+                "metro", "fr", "cart", "list", "metro", "--json",
+            ])
+
+            result = subprocess.run(["make", "metro-session-check"], cwd=Path(__file__).parents[1], env=environment, input="n\n", capture_output=True, text=True, check=False)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertEqual(capture.read_text(), captured)
+
+            cookie_file.unlink()
+            result = subprocess.run(["make", "metro-session-check"], cwd=Path(__file__).parents[1], env=environment, input="y\n", capture_output=True, text=True, check=False)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("cookie file", result.stderr.lower())
+            self.assertEqual(capture.read_text(), captured)
+
+    def test_make_monitor_refresh_prompts_and_sets_fresh_session_guard(self):
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            root = Path(temporary_directory)
+            cookie_file = root / "metro$session" / "cookies.json"
+            cookie_file.parent.mkdir()
+            payload = b"test-only-cookie-placeholder"
+            cookie_file.write_bytes(payload)
+            capture = root / "arguments-and-env.txt"
+            fake_python = root / "fake-python"
+            fake_python.write_text(
+                "#!/bin/sh\n"
+                "printf '%s\\n' \"$METRO_COOKIES_FILE\" \"$METRO_TEST_SESSION_CONFIRMED_FOR\" "
+                "\"$METRO_TEST_SESSION_CONFIRMED_SHA256\" \"$METRO_BANNER\" \"$METRO_LANGUAGE\" \"$@\" "
+                "> \"$CAPTURE_PATH\"\n"
+            )
+            fake_python.chmod(0o700)
+            database = root / "monitor.sqlite3"
+            environment = os.environ.copy()
+            environment.update({
+                "HOME": str(root), "PYTHON": str(fake_python), "CAPTURE_PATH": str(capture),
+                "DB_PATH": str(database), "METRO_COOKIES_FILE": str(cookie_file),
+                "METRO_BANNER": "wrong", "METRO_LANGUAGE": "en",
+            })
+
+            result = subprocess.run(["make", "monitor-refresh"], cwd=Path(__file__).parents[1], env=environment, input="y\n", capture_output=True, text=True, check=False)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertNotIn(payload.decode(), result.stdout + result.stderr)
+            self.assertNotIn(hashlib.sha256(payload).hexdigest(), result.stdout + result.stderr)
+            captured = capture.read_text()
+            self.assertEqual(captured.splitlines(), [
+                str(cookie_file), str(cookie_file), hashlib.sha256(payload).hexdigest(), "metro", "fr",
+                "-m", "grocery.monitor_refresh", "--db", str(database),
+            ])
+
+            result = subprocess.run(["make", "monitor-refresh"], cwd=Path(__file__).parents[1], env=environment, input="n\n", capture_output=True, text=True, check=False)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertEqual(capture.read_text(), captured)
+
+            cookie_file.unlink()
+            result = subprocess.run(["make", "monitor-refresh"], cwd=Path(__file__).parents[1], env=environment, input="y\n", capture_output=True, text=True, check=False)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("cookie file", result.stderr.lower())
+            self.assertEqual(capture.read_text(), captured)
+
+    def test_make_targets_reject_explicitly_empty_path_overrides(self):
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            root = Path(temporary_directory)
+            default_cookies = root / ".config" / "grocery-metro-test" / "cookies.json"
+            default_cookies.parent.mkdir(parents=True)
+            default_cookies.write_bytes(b"test-only-cookie-placeholder")
+            capture = root / "launched.txt"
+            fake_command = root / "fake-command"
+            fake_command.write_text("#!/bin/sh\nprintf launched > \"$CAPTURE_PATH\"\n")
+            fake_command.chmod(0o700)
+            base_environment = os.environ.copy()
+            base_environment.update({
+                "HOME": str(root), "PYTHON": str(fake_command), "GROCERY": str(fake_command),
+                "CAPTURE_PATH": str(capture),
+            })
+            cases = [
+                ("metro-login-profile", "PROFILE_DIR"),
+                ("metro-login-profile", "METRO_COOKIES_FILE"),
+                ("metro-session-check", "METRO_COOKIES_FILE"),
+                ("monitor-refresh", "METRO_COOKIES_FILE"),
+            ]
+
+            for target, override in cases:
+                with self.subTest(target=target, override=override):
+                    capture.unlink(missing_ok=True)
+                    environment = base_environment.copy()
+                    environment[override] = ""
+                    result = subprocess.run(
+                        ["make", target], cwd=Path(__file__).parents[1], env=environment,
+                        input="y\n", capture_output=True, text=True, check=False,
+                    )
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertFalse(capture.exists(), result.stderr)

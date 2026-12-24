@@ -1,0 +1,646 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="A calm overview of watched grocery prices, recent changes, and price history.">
+  <title>Price overview · Pantry Watch</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --ink: #183739;
+      --muted: #526b6b;
+      --quiet: #687d7c;
+      --line: #dce8e5;
+      --surface: #ffffff;
+      --canvas: #f3f8f6;
+      --mint: #e8f4ef;
+      --mint-strong: #176b5e;
+      --blue: #eaf3f9;
+      --blue-strong: #245f91;
+      --amber: #855a14;
+      --purple: #704b91;
+      --red: #a13d32;
+      --radius: 16px;
+      font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      font-synthesis: none;
+      text-rendering: optimizeLegibility;
+    }
+
+    * { box-sizing: border-box; }
+    html { min-width: 320px; background: var(--canvas); }
+    body { margin: 0; color: var(--ink); background: var(--canvas); }
+    button, select { font: inherit; }
+    button { color: inherit; }
+    a { color: inherit; }
+    .sr-only {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      padding: 0;
+      margin: -1px;
+      overflow: hidden;
+      clip: rect(0, 0, 0, 0);
+      white-space: nowrap;
+      border: 0;
+    }
+    .sr-only:focus-visible {
+      position: fixed;
+      top: 12px;
+      left: 12px;
+      z-index: 10;
+      width: auto;
+      height: auto;
+      margin: 0;
+      padding: 10px 12px;
+      overflow: visible;
+      clip: auto;
+      color: #183739;
+      background: #fff;
+      border: 2px solid #116fa0;
+      border-radius: 7px;
+      white-space: normal;
+    }
+    :focus-visible {
+      outline: 3px solid #116fa0;
+      outline-offset: 3px;
+      border-radius: 5px;
+    }
+
+    .app-shell {
+      min-height: 100vh;
+      display: grid;
+      grid-template-columns: 248px minmax(0, 1fr);
+      background: var(--canvas);
+    }
+    .sidebar {
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      padding: 22px 14px 18px;
+      background: var(--surface);
+      border-right: 1px solid var(--line);
+    }
+    .brand-row {
+      min-height: 44px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 0 4px 0 8px;
+    }
+    .brand {
+      min-width: 0;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      text-decoration: none;
+    }
+    .brand-mark {
+      width: 34px;
+      height: 34px;
+      flex: 0 0 34px;
+      display: grid;
+      place-items: center;
+      color: #fff;
+      background: #176b5e;
+      border-radius: 11px;
+    }
+    .brand-name { display: block; font-size: 15px; font-weight: 750; letter-spacing: -.02em; }
+    .brand-caption { display: block; margin-top: 2px; color: var(--muted); font-size: 11px; }
+    .collapse-button {
+      width: 34px;
+      height: 34px;
+      flex: 0 0 34px;
+      display: grid;
+      place-items: center;
+      border: 1px solid transparent;
+      border-radius: 9px;
+      background: transparent;
+      color: var(--muted);
+      cursor: pointer;
+    }
+    .collapse-button:hover { background: #f1f6f4; border-color: var(--line); }
+    .nav-label {
+      margin: 30px 10px 10px;
+      color: #667a79;
+      font-size: 10px;
+      font-weight: 750;
+      letter-spacing: .1em;
+      text-transform: uppercase;
+    }
+    .primary-nav { display: grid; gap: 5px; }
+    .nav-link {
+      width: 100%;
+      min-height: 43px;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 0 11px;
+      border: 1px solid transparent;
+      border-radius: 10px;
+      background: transparent;
+      color: #405d5c;
+      font-size: 13px;
+      font-weight: 600;
+      text-align: left;
+      text-decoration: none;
+    }
+    .nav-link svg { flex: 0 0 19px; color: #627977; }
+    .nav-link.is-active {
+      color: #155d52;
+      background: #e8f4ef;
+      border-color: #d5eae2;
+    }
+    .nav-link.is-active svg { color: #176b5e; }
+    .nav-link.future { cursor: default; color: #526b6b; }
+    .nav-link.future:hover { background: #f7faf9; }
+    .nav-link[disabled] { opacity: 1; }
+    .nav-link-text { flex: 1; }
+    .soon-badge {
+      padding: 3px 6px;
+      color: #455f5d;
+      background: #edf2f0;
+      border-radius: 5px;
+      font-size: 9px;
+      font-weight: 700;
+      letter-spacing: .015em;
+      white-space: nowrap;
+    }
+    .sidebar-spacer { flex: 1; min-height: 24px; }
+    .source-card {
+      display: flex;
+      gap: 10px;
+      align-items: flex-start;
+      margin: 8px 2px 14px;
+      padding: 12px 10px;
+      background: #f5f9f7;
+      border: 1px solid #e2ece8;
+      border-radius: 11px;
+    }
+    .status-dot {
+      width: 8px;
+      height: 8px;
+      flex: 0 0 8px;
+      margin-top: 4px;
+      border-radius: 50%;
+      background: #18806e;
+      box-shadow: 0 0 0 3px #dcefe8;
+    }
+    .source-title { margin: 0; font-size: 11px; font-weight: 750; }
+    .source-copy { margin: 3px 0 0; color: var(--muted); font-size: 10px; line-height: 1.45; }
+    .profile {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 11px 8px 0;
+      border-top: 1px solid #e6eeeb;
+    }
+    .avatar {
+      width: 32px;
+      height: 32px;
+      flex: 0 0 32px;
+      display: grid;
+      place-items: center;
+      color: #245d63;
+      background: #e5f1f3;
+      border-radius: 50%;
+      font-size: 11px;
+      font-weight: 750;
+    }
+    .profile-name { margin: 0; font-size: 11px; font-weight: 700; }
+    .profile-location { margin: 2px 0 0; color: var(--muted); font-size: 10px; }
+
+    .main-column { min-width: 0; }
+    main {
+      width: min(100%, 1250px);
+      margin: 0 auto;
+      padding: 25px 32px 20px;
+    }
+    .page-header {
+      min-height: 66px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 24px;
+      margin-bottom: 16px;
+    }
+    .eyebrow {
+      margin: 0 0 5px;
+      color: #587271;
+      font-size: 10px;
+      font-weight: 750;
+      letter-spacing: .09em;
+      text-transform: uppercase;
+    }
+    h1 { margin: 0; font-size: 25px; line-height: 1.2; letter-spacing: -.035em; }
+    .page-context { margin: 5px 0 0; color: var(--muted); font-size: 12px; }
+    .header-context { display: flex; align-items: center; gap: 10px; }
+    .range-card {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-height: 48px;
+      padding: 7px 12px;
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: 11px;
+    }
+    .range-icon {
+      width: 30px;
+      height: 30px;
+      display: grid;
+      place-items: center;
+      color: #286a7d;
+      background: var(--blue);
+      border-radius: 8px;
+    }
+    .range-label { display: block; color: var(--muted); font-size: 10px; line-height: 1.2; }
+    .range-dates { display: block; margin-top: 3px; color: var(--ink); font-size: 12px; font-weight: 700; white-space: nowrap; }
+    .freshness {
+      min-height: 39px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 0 11px;
+      color: #315f56;
+      background: #eaf5ef;
+      border: 1px solid #d5e9df;
+      border-radius: 9px;
+      font-size: 10px;
+      font-weight: 650;
+      white-space: nowrap;
+    }
+    .freshness svg { color: #176b5e; }
+
+    .summary-grid {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 12px;
+      margin-bottom: 14px;
+    }
+    .summary-card {
+      min-height: 78px;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 12px 14px;
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: 13px;
+    }
+    .summary-icon {
+      width: 36px;
+      height: 36px;
+      flex: 0 0 36px;
+      display: grid;
+      place-items: center;
+      color: #176b5e;
+      background: var(--mint);
+      border-radius: 10px;
+    }
+    .summary-icon.blue { color: #245f91; background: var(--blue); }
+    .summary-icon.amber { color: #785415; background: #f8f1df; }
+    .summary-value { margin: 0; font-size: 18px; line-height: 1.1; font-weight: 760; letter-spacing: -.025em; }
+    .summary-label { margin: 4px 0 0; color: var(--muted); font-size: 10px; line-height: 1.25; }
+
+    .panel {
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: var(--radius);
+      box-shadow: 0 2px 8px rgb(27 59 55 / 3%);
+    }
+    .chart-panel { padding: 15px 17px 12px; margin-bottom: 14px; }
+    .panel-heading {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+    }
+    .panel-heading h2 { margin: 0; font-size: 15px; line-height: 1.3; letter-spacing: -.015em; }
+    .panel-subtitle { margin: 4px 0 0; color: var(--muted); font-size: 10px; }
+    .chart-context {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      padding: 7px 9px;
+      color: #3e605e;
+      background: #f3f8f6;
+      border: 1px solid #e4eeea;
+      border-radius: 8px;
+      font-size: 10px;
+      font-weight: 650;
+      white-space: nowrap;
+    }
+    .chart-context .context-dot { width: 7px; height: 7px; border-radius: 50%; background: #197264; }
+    .chart-wrap { margin: 9px -3px 0; }
+    .price-chart { display: block; width: 100%; height: 184px; overflow: visible; }
+    .grid-line { stroke: #e8efed; stroke-width: 1; }
+    .axis-label { fill: #617774; font-size: 10px; font-family: inherit; }
+    .date-label { fill: #617774; font-size: 9px; font-family: inherit; }
+    .series-line { fill: none; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+    .series-point { stroke: #fff; stroke-width: 1.3; }
+    .legend {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px 18px;
+      align-items: center;
+      padding: 0 1px;
+      margin: 0;
+      list-style: none;
+    }
+    .legend li { display: inline-flex; align-items: center; gap: 7px; color: #405d5c; font-size: 10px; white-space: nowrap; }
+    .legend-mark { width: 18px; height: 0; flex: 0 0 18px; display: inline-block; border-top: 2px solid currentColor; }
+    .legend-mark.dashed { border-top-style: dashed; }
+    .legend-mark.dotted { border-top-style: dotted; }
+    .legend-mark.dash-dot { height: 2px; border: 0; background: repeating-linear-gradient(90deg, currentColor 0 8px, transparent 8px 11px, currentColor 11px 13px, transparent 13px 16px); }
+    .legend-mark.long-dash { height: 2px; border: 0; background: repeating-linear-gradient(90deg, currentColor 0 10px, transparent 10px 18px); }
+    .chart-note {
+      margin: 10px 0 0;
+      padding-top: 9px;
+      border-top: 1px solid #edf2f0;
+      color: #526b6b;
+      font-size: 10px;
+      line-height: 1.45;
+    }
+    .chart-note strong { color: #294c4a; }
+
+    .observations-panel { padding: 14px 17px 10px; }
+    .observations-heading { margin-bottom: 7px; }
+    .observations-meta { color: var(--muted); font-size: 10px; white-space: nowrap; }
+    .table-wrap { width: 100%; overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; text-align: left; }
+    th {
+      padding: 7px 9px;
+      color: #526b6b;
+      background: #f7faf9;
+      border-top: 1px solid #edf2f0;
+      border-bottom: 1px solid #e7efec;
+      font-size: 9px;
+      font-weight: 750;
+      letter-spacing: .045em;
+      text-transform: uppercase;
+      white-space: nowrap;
+    }
+    th:first-child { border-radius: 6px 0 0 6px; }
+    th:last-child { border-radius: 0 6px 6px 0; }
+    td { padding: 8px 9px; border-bottom: 1px solid #edf2f0; color: #304e4d; font-size: 10px; vertical-align: middle; }
+    tr:last-child td { border-bottom: 0; }
+    .product-cell { min-width: 210px; }
+    .product-name { display: block; color: var(--ink); font-size: 10px; font-weight: 700; }
+    .product-size { display: block; margin-top: 2px; color: var(--muted); font-size: 9px; }
+    .shop-name { white-space: nowrap; }
+    .check-time { color: var(--muted); white-space: nowrap; }
+    .today-price { color: var(--ink); font-size: 11px; font-weight: 750; white-space: nowrap; }
+    .change { display: inline-flex; align-items: center; gap: 4px; font-weight: 700; white-space: nowrap; }
+    .change.down { color: #176b5e; }
+    .change.steady { color: #526b6b; font-weight: 600; }
+    .change.up { color: #8d4d1c; }
+    .change svg { flex: 0 0 auto; }
+    .page-footnote { margin: 10px 2px 0; color: #5a716f; font-size: 9px; text-align: right; }
+
+    .app-shell.is-collapsed { grid-template-columns: 72px minmax(0, 1fr); }
+    .is-collapsed .sidebar { padding-right: 9px; padding-left: 9px; }
+    .is-collapsed .brand-row { justify-content: center; padding: 0; }
+    .is-collapsed .brand-copy,
+    .is-collapsed .nav-label,
+    .is-collapsed .nav-link-text,
+    .is-collapsed .soon-badge,
+    .is-collapsed .source-card,
+    .is-collapsed .profile-copy { display: none; }
+    .is-collapsed .brand { display: none; }
+    .is-collapsed .collapse-button { transform: rotate(180deg); }
+    .is-collapsed .primary-nav { margin-top: 32px; }
+    .is-collapsed .nav-link { justify-content: center; padding: 0; }
+    .is-collapsed .nav-link svg { flex-basis: 19px; }
+    .is-collapsed .profile { justify-content: center; padding-right: 0; padding-left: 0; }
+    .is-collapsed .sidebar-spacer { min-height: 18px; }
+
+    @media (max-width: 1120px) {
+      main { padding-right: 22px; padding-left: 22px; }
+      .app-shell { grid-template-columns: 224px minmax(0, 1fr); }
+      .app-shell.is-collapsed { grid-template-columns: 72px minmax(0, 1fr); }
+      .summary-card { gap: 8px; padding-right: 10px; padding-left: 10px; }
+      .summary-icon { width: 32px; height: 32px; flex-basis: 32px; }
+      .legend { gap: 7px 12px; }
+    }
+    @media (max-width: 850px) {
+      .app-shell { grid-template-columns: 72px minmax(0, 1fr); }
+      .sidebar { padding-right: 9px; padding-left: 9px; }
+      .brand-row { justify-content: center; padding: 0; }
+      .brand-copy, .nav-label, .nav-link-text, .soon-badge, .source-card, .profile-copy { display: none; }
+      .brand { display: none; }
+      .collapse-button { transform: rotate(180deg); }
+      .primary-nav { margin-top: 32px; }
+      .nav-link { justify-content: center; padding: 0; }
+      .profile { justify-content: center; padding-right: 0; padding-left: 0; }
+      main { padding: 21px 18px; }
+      .freshness { display: none; }
+      .summary-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+    @media (max-width: 600px) {
+      .app-shell, .app-shell.is-collapsed { grid-template-columns: 58px minmax(0, 1fr); }
+      .sidebar { padding-right: 6px; padding-left: 6px; }
+      main { padding: 18px 12px; }
+      .page-header { align-items: flex-start; flex-direction: column; gap: 12px; }
+      .header-context { width: 100%; }
+      .range-card { width: 100%; }
+      .summary-grid { gap: 8px; }
+      .summary-card { min-height: 72px; padding: 9px 8px; }
+      .summary-icon { display: none; }
+      .summary-value { font-size: 16px; }
+      .chart-panel, .observations-panel { padding-right: 11px; padding-left: 11px; }
+      .chart-context { display: none; }
+      .price-chart { height: 155px; }
+      .legend { gap: 8px 12px; }
+      .observations-heading { align-items: flex-start; }
+      .observations-meta { white-space: normal; text-align: right; }
+      .page-footnote { text-align: left; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after { scroll-behavior: auto !important; transition-duration: .01ms !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; }
+    }
+  </style>
+</head>
+<body>
+  <a class="sr-only" href="#main-content">Skip to dashboard content</a>
+  <div class="app-shell" id="app-shell">
+    <aside class="sidebar" aria-label="Application navigation">
+      <div class="brand-row">
+        <a class="brand" href="#main-content" aria-label="Pantry Watch home">
+          <span class="brand-mark" aria-hidden="true">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none"><path d="M5 8.25h14l-1.1 11H6.1L5 8.25Z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M9 9V6.5a3 3 0 0 1 6 0V9M9 13h6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+          </span>
+          <span class="brand-copy"><span class="brand-name">Pantry Watch</span><span class="brand-caption">Everyday price notes</span></span>
+        </a>
+        <button class="collapse-button" id="collapse-nav" type="button" aria-label="Collapse navigation" aria-expanded="true" aria-controls="primary-navigation" title="Collapse navigation">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m14.5 5-7 7 7 7" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </button>
+      </div>
+
+      <p class="nav-label">Workspace</p>
+      <nav class="primary-nav" id="primary-navigation" aria-label="Primary">
+        <a class="nav-link is-active" href="#main-content" aria-current="page" aria-label="Overview">
+          <svg width="19" height="19" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M4 4h6v7H4V4Zm10 0h6v4h-6V4ZM14 12h6v8h-6v-8ZM4 15h6v5H4v-5Z" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></svg>
+          <span class="nav-link-text">Overview</span>
+        </a>
+        <button class="nav-link future" type="button" disabled aria-label="Product search, coming soon" title="Product search — coming soon">
+          <svg width="19" height="19" viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.3" stroke="currentColor" stroke-width="1.7"/><path d="m15.5 15.5 4.1 4.1" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
+          <span class="nav-link-text">Product search</span><span class="soon-badge">Soon</span>
+        </button>
+        <button class="nav-link future" type="button" disabled aria-label="Add to cart, coming soon" title="Add to cart — coming soon">
+          <svg width="19" height="19" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M4 5h2l1.7 9.2a2 2 0 0 0 2 1.6h7.1a2 2 0 0 0 1.9-1.4L20 9H7" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/><circle cx="10" cy="19" r="1.2" fill="currentColor"/><circle cx="17" cy="19" r="1.2" fill="currentColor"/></svg>
+          <span class="nav-link-text">Add to cart</span><span class="soon-badge">Soon</span>
+        </button>
+        <button class="nav-link future" type="button" disabled aria-label="My cart, coming soon" title="My cart — coming soon">
+          <svg width="19" height="19" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M5 7h14v13H5V7Z" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><path d="M9 8V6a3 3 0 0 1 6 0v2" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
+          <span class="nav-link-text">My cart</span><span class="soon-badge">Soon</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-spacer"></div>
+      <div class="source-card" aria-label="Price data status">
+        <span class="status-dot" aria-hidden="true"></span>
+        <div><p class="source-title">Local price snapshot</p><p class="source-copy">5 products · checked today at 08:42 AEST</p></div>
+      </div>
+      <div class="profile">
+        <span class="avatar" aria-hidden="true">MC</span>
+        <div class="profile-copy"><p class="profile-name">Maya Chen</p><p class="profile-location">Melbourne, VIC</p></div>
+      </div>
+    </aside>
+
+    <div class="main-column">
+      <main id="main-content" tabindex="-1">
+        <header class="page-header">
+          <div>
+            <p class="eyebrow">Your grocery watchlist</p>
+            <h1>Price overview</h1>
+            <p class="page-context">A steady view of the items you’re keeping an eye on.</p>
+          </div>
+          <div class="header-context" aria-label="Dashboard context">
+            <div class="range-card">
+              <span class="range-icon" aria-hidden="true">
+                <svg width="17" height="17" viewBox="0 0 24 24" fill="none"><rect x="4" y="5.5" width="16" height="14" rx="2" stroke="currentColor" stroke-width="1.7"/><path d="M8 3.5v4M16 3.5v4M4.5 9.5h15" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
+              </span>
+              <span><span class="range-label">Date range · last 30 days</span><span class="range-dates">14 May — 12 Jun 2025</span></span>
+            </div>
+            <div class="freshness" aria-label="Price data last checked today at 8:42 AM Australian Eastern Standard Time">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M20 7v5h-5M4.8 9a7.5 7.5 0 0 1 12.7-2L20 12M4 17v-5h5m10.2 3a7.5 7.5 0 0 1-12.7 2L4 12" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              Checked today · 08:42
+            </div>
+          </div>
+        </header>
+
+        <section class="summary-grid" aria-label="Watchlist summary">
+          <article class="summary-card">
+            <span class="summary-icon" aria-hidden="true"><svg width="17" height="17" viewBox="0 0 24 24" fill="none"><path d="M5 7h14v13H5V7Z" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><path d="M8 7V5h8v2M8.5 11h7M8.5 14h7" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg></span>
+            <div><p class="summary-value">5</p><p class="summary-label">Products tracked</p></div>
+          </article>
+          <article class="summary-card">
+            <span class="summary-icon" aria-hidden="true"><svg width="17" height="17" viewBox="0 0 24 24" fill="none"><path d="M12 19V5m0 0L6.5 10.5M12 5l5.5 5.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+            <div><p class="summary-value">1 item</p><p class="summary-label">Lower since last check</p></div>
+          </article>
+          <article class="summary-card">
+            <span class="summary-icon amber" aria-hidden="true"><svg width="17" height="17" viewBox="0 0 24 24" fill="none"><path d="M12 5v14m0 0 5.5-5.5M12 19l-5.5-5.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+            <div><p class="summary-value">1 item</p><p class="summary-label">Higher since last check</p></div>
+          </article>
+          <article class="summary-card">
+            <span class="summary-icon blue" aria-hidden="true"><svg width="17" height="17" viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="8" stroke="currentColor" stroke-width="1.7"/><path d="M12 7.5V12l3 2" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg></span>
+            <div><p class="summary-value">08:42</p><p class="summary-label">Last observation · AEST</p></div>
+          </article>
+        </section>
+
+        <section class="panel chart-panel" aria-labelledby="history-title">
+          <div class="panel-heading">
+            <div>
+              <h2 id="history-title">Price history</h2>
+              <p class="panel-subtitle">Shelf price over time for each saved product</p>
+            </div>
+            <span class="chart-context"><span class="context-dot" aria-hidden="true"></span>30 days · Melbourne</span>
+          </div>
+          <div class="chart-wrap">
+            <svg class="price-chart" viewBox="0 0 1120 184" role="img" aria-labelledby="chart-title chart-description">
+              <title id="chart-title">Shelf prices for five watched products over the last 30 days</title>
+              <desc id="chart-description">Five separate product price lines, in Australian dollars, from 14 May to 12 June. Rolled oats end at 4 dollars 20, milk at 3 dollars 60, free-range eggs at 7 dollars 80, sourdough at 5 dollars 90, and Greek yoghurt at 8 dollars 50. Each line is identified in the legend.</desc>
+              <g aria-hidden="true">
+                <line class="grid-line" x1="67" y1="18" x2="1100" y2="18"/><line class="grid-line" x1="67" y1="43" x2="1100" y2="43"/>
+                <line class="grid-line" x1="67" y1="68" x2="1100" y2="68"/><line class="grid-line" x1="67" y1="93" x2="1100" y2="93"/>
+                <line class="grid-line" x1="67" y1="118" x2="1100" y2="118"/><line class="grid-line" x1="67" y1="143" x2="1100" y2="143"/>
+                <text class="axis-label" x="2" y="21">A$10</text><text class="axis-label" x="12" y="46">A$8</text>
+                <text class="axis-label" x="12" y="71">A$6</text><text class="axis-label" x="12" y="96">A$4</text>
+                <text class="axis-label" x="12" y="121">A$2</text><text class="axis-label" x="22" y="146">A$0</text>
+                <path class="series-line" stroke="#176b5e" d="M72 86.8 L218 86.8 L364 88 L510 88 L656 89.3 L802 90.5 L948 90.5 L1094 90.5"/>
+                <path class="series-line" stroke="#245f91" stroke-dasharray="8 5" d="M72 95.5 L218 95.5 L364 96.8 L510 96.8 L656 98 L802 98 L948 98 L1094 98"/>
+                <path class="series-line" stroke="#855a14" stroke-dasharray="2 5" d="M72 50.5 L218 50.5 L364 53 L510 53 L656 50.5 L802 48 L948 45.5 L1094 45.5"/>
+                <path class="series-line" stroke="#704b91" stroke-dasharray="10 4 2 4" d="M72 63 L218 64.3 L364 64.3 L510 66.8 L656 66.8 L802 66.8 L948 69.3 L1094 69.3"/>
+                <path class="series-line" stroke="#a13d32" stroke-dasharray="12 5" d="M72 36.8 L218 35.5 L364 35.5 L510 36.8 L656 36.8 L802 36.8 L948 36.8 L1094 36.8"/>
+                <circle class="series-point" cx="1094" cy="90.5" r="3.8" fill="#176b5e"/><circle class="series-point" cx="1094" cy="98" r="3.8" fill="#245f91"/>
+                <circle class="series-point" cx="1094" cy="45.5" r="3.8" fill="#855a14"/><circle class="series-point" cx="1094" cy="69.3" r="3.8" fill="#704b91"/>
+                <circle class="series-point" cx="1094" cy="36.8" r="3.8" fill="#a13d32"/>
+                <text class="date-label" x="69" y="166">14 May</text><text class="date-label" x="206" y="166">18 May</text>
+                <text class="date-label" x="352" y="166">22 May</text><text class="date-label" x="498" y="166">26 May</text>
+                <text class="date-label" x="644" y="166">30 May</text><text class="date-label" x="790" y="166">3 Jun</text>
+                <text class="date-label" x="936" y="166">7 Jun</text><text class="date-label" x="1070" y="166">12 Jun</text>
+              </g>
+            </svg>
+          </div>
+          <ul class="legend" aria-label="Chart product key">
+            <li><span class="legend-mark" style="color:#176b5e" aria-hidden="true"></span>Rolled oats · 1 kg</li>
+            <li><span class="legend-mark dashed" style="color:#245f91" aria-hidden="true"></span>Full-cream milk · 2 L</li>
+            <li><span class="legend-mark dotted" style="color:#855a14" aria-hidden="true"></span>Free-range eggs · 12 pack</li>
+            <li><span class="legend-mark dash-dot" style="color:#704b91" aria-hidden="true"></span>Sourdough · 700 g</li>
+            <li><span class="legend-mark long-dash" style="color:#a13d32" aria-hidden="true"></span>Greek yoghurt · 1 kg</li>
+          </ul>
+          <p class="chart-note"><strong>Pack prices (AUD).</strong> Each line follows one product and its listed pack size. Retailer unit-price labels can vary, so they aren’t compared here.</p>
+        </section>
+
+        <section class="panel observations-panel" aria-labelledby="observations-title">
+          <div class="panel-heading observations-heading">
+            <div><h2 id="observations-title">Recent observations</h2><p class="panel-subtitle">The latest shelf prices found in your watchlist</p></div>
+            <span class="observations-meta">Most recent · 3 of 5 products</span>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <caption class="sr-only">Latest observed prices for three watched products. Prices are today's shelf prices for the listed pack size.</caption>
+              <thead><tr><th scope="col">Product</th><th scope="col">Store</th><th scope="col">Checked</th><th scope="col">Today’s price</th><th scope="col">Since last check</th></tr></thead>
+              <tbody>
+                <tr>
+                  <td class="product-cell"><span class="product-name">Rolled oats</span><span class="product-size">1 kg · Harvest Table</span></td>
+                  <td class="shop-name">Northside Market</td><td class="check-time">Today, 08:41</td><td class="today-price">A$4.20</td>
+                  <td><span class="change down"><svg width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M8 3v10m0 0 4-4m-4 4L4 9" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>A$0.30 lower</span></td>
+                </tr>
+                <tr>
+                  <td class="product-cell"><span class="product-name">Full-cream milk</span><span class="product-size">2 L · Dairy Lane</span></td>
+                  <td class="shop-name">Northside Market</td><td class="check-time">Today, 08:39</td><td class="today-price">A$3.60</td>
+                  <td><span class="change steady"><svg width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M3 8h10" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>No change</span></td>
+                </tr>
+                <tr>
+                  <td class="product-cell"><span class="product-name">Free-range eggs</span><span class="product-size">12 pack · Meadow Rise</span></td>
+                  <td class="shop-name">Green Street Grocer</td><td class="check-time">Today, 08:36</td><td class="today-price">A$7.80</td>
+                  <td><span class="change up"><svg width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M8 13V3m0 0L4 7m4-4 4 4" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>A$0.20 higher</span></td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+        <p class="page-footnote">Prices shown are observed shelf prices, not purchase records.</p>
+      </main>
+    </div>
+  </div>
+  <script>
+    (() => {
+      const shell = document.getElementById('app-shell');
+      const toggle = document.getElementById('collapse-nav');
+      if (!shell || !toggle) return;
+      toggle.addEventListener('click', () => {
+        const isExpanded = toggle.getAttribute('aria-expanded') === 'true';
+        shell.classList.toggle('is-collapsed', isExpanded);
+        toggle.setAttribute('aria-expanded', String(!isExpanded));
+        const label = isExpanded ? 'Expand navigation' : 'Collapse navigation';
+        toggle.setAttribute('aria-label', label);
+        toggle.setAttribute('title', label);
+      });
+    })();
+  </script>
+</body>
+</html>

@@ -77,7 +77,7 @@ make monitor-api
 npm --prefix web run dev
 ```
 
-The API listens at `http://127.0.0.1:8765` and explicitly allows the dev UI origin `http://127.0.0.1:5173`. Open `http://127.0.0.1:5173/product-explorer`. To populate an empty local database, use `make monitor-seed-fixtures`; `make monitor-refresh` remains a separate, explicit user-invoked operation.
+The API listens at `http://127.0.0.1:8765` and explicitly allows the dev UI origin `http://127.0.0.1:5173`. Open `http://127.0.0.1:5173/product-explorer`. `make monitor-api` remains a foreground command and creates the project-local `.local/monitor-api-control.sock` with owner-only permissions. In another terminal, use `make monitor-api-stop` to send the exact local shutdown request and receive its acknowledgement; it never looks up or signals a PID and does not identify a server by TCP port. The stop target works only for API instances started with the managed `make monitor-api` target. An already-running instance without this control socket is left untouched. To populate an empty local database, use `make monitor-seed-fixtures`; `make monitor-refresh` remains a separate, explicit user-invoked operation.
 
 Run the UI checks with:
 

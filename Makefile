@@ -1,7 +1,8 @@
 PYTHON ?= .venv/bin/python
+GROCERY ?= .venv/bin/grocery
 DB_PATH ?= .local/metro-monitor.sqlite3
 
-.PHONY: install test-deps test test-storage check-metro-fixtures monitor-seed-fixtures monitor-list monitor-history monitor-refresh metro-login-profile
+.PHONY: install test-deps test test-storage check-metro-fixtures monitor-seed-fixtures monitor-list monitor-history monitor-api monitor-api-stop monitor-refresh metro-login-profile metro-session-check
 
 install:
 	python3 -m venv .venv
@@ -33,10 +34,40 @@ monitor-history:
 	@test -f "$(DB_PATH)" || { echo "No database at $(DB_PATH); run make monitor-refresh or make monitor-seed-fixtures first." >&2; exit 1; }
 	@$(PYTHON) -c "import json,sys; from grocery.storage import SQLiteMonitorStore; print(json.dumps(SQLiteMonitorStore(sys.argv[1]).price_history(sys.argv[2]), indent=2, ensure_ascii=False))" "$(DB_PATH)" "$(PRODUCT_CODE)"
 
+monitor-api:
+	$(PYTHON) -m grocery.monitor_api --db "$(DB_PATH)" --port 8765 --allow-origin http://127.0.0.1:5173 --control-socket ".local/monitor-api-control.sock"
+
+monitor-api-stop:
+	@$(PYTHON) -c 'from grocery.monitor_api import request_shutdown; request_shutdown(".local/monitor-api-control.sock")'
+	@echo "Shutdown request acknowledged for the managed monitor API."
+
 monitor-refresh:
+	@set -eu; \
+	cookies_file="$${METRO_COOKIES_FILE-$${HOME}/.config/grocery-metro-test/cookies.json}"; \
+	test -s "$$cookies_file" || { echo "Dedicated Metro cookie file is missing or empty; run make metro-login-profile first." >&2; exit 2; }; \
+	cookie_sha="$$(shasum -a 256 "$$cookies_file" | awk '{print $$1}')"; \
+	METRO_COOKIES_FILE="$$cookies_file" \
+	METRO_TEST_SESSION_CONFIRMED_FOR="$$cookies_file" \
+	METRO_TEST_SESSION_CONFIRMED_SHA256="$$cookie_sha" \
+	METRO_BANNER=metro METRO_LANGUAGE=fr \
 	$(PYTHON) -m grocery.monitor_refresh --db "$(DB_PATH)"
 
 metro-login-profile:
-	@test -n "$$PROFILE_DIR" || { echo "Set PROFILE_DIR=<dedicated persistent Chrome profile directory>." >&2; exit 2; }
-	@test -n "$$METRO_COOKIES_FILE" || { echo "Set METRO_COOKIES_FILE to the dedicated Metro cookie file." >&2; exit 2; }
-	$(PYTHON) -m grocery.metro_login_profile --profile-dir "$$PROFILE_DIR" --cookies-file "$$METRO_COOKIES_FILE"
+	@set -eu; \
+	profile_dir="$${PROFILE_DIR-$${HOME}/Library/Application Support/Metro Grocery Profile}"; \
+	cookies_file="$${METRO_COOKIES_FILE-$${HOME}/.config/grocery-metro-test/cookies.json}"; \
+	test -n "$$profile_dir" || { echo "PROFILE_DIR must not be empty." >&2; exit 2; }; \
+	test -n "$$cookies_file" || { echo "METRO_COOKIES_FILE must not be empty." >&2; exit 2; }; \
+	METRO_BANNER=metro METRO_LANGUAGE=fr \
+	$(PYTHON) -m grocery.metro_login_profile --profile-dir "$$profile_dir" --cookies-file "$$cookies_file"
+
+metro-session-check:
+	@set -eu; \
+	cookies_file="$${METRO_COOKIES_FILE-$${HOME}/.config/grocery-metro-test/cookies.json}"; \
+	test -s "$$cookies_file" || { echo "Dedicated Metro cookie file is missing or empty; run make metro-login-profile first." >&2; exit 2; }; \
+	cookie_sha="$$(shasum -a 256 "$$cookies_file" | awk '{print $$1}')"; \
+	METRO_COOKIES_FILE="$$cookies_file" \
+	METRO_TEST_SESSION_CONFIRMED_FOR="$$cookies_file" \
+	METRO_TEST_SESSION_CONFIRMED_SHA256="$$cookie_sha" \
+	METRO_BANNER=metro METRO_LANGUAGE=fr \
+	$(GROCERY) cart list metro --json

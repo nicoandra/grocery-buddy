@@ -1,0 +1,17 @@
+{
+  "arrangement": "free",
+  "positions": {
+    "01-chart-first.html": {
+      "x": 7,
+      "y": 39
+    },
+    "02-product-explorer.html": {
+      "x": 1520,
+      "y": 0
+    },
+    "03-calm-overview.html": {
+      "x": 3040,
+      "y": 0
+    }
+  }
+}

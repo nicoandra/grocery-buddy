@@ -3,9 +3,14 @@ from __future__ import annotations
 import argparse
 import ipaddress
 import json
+import os
 import re
+import socket
+import socketserver
 import sqlite3
+import stat
 import sys
+import threading
 from collections.abc import Sequence
 from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -17,6 +22,11 @@ _DEFAULT_DATABASE_PATH = ".local/metro-monitor.sqlite3"
 _STORE = "metro"
 _PRODUCT_CODE = re.compile(r"[0-9]{1,14}\Z")
 _INVALID_PERCENT_ESCAPE = re.compile(r"%(?![0-9A-Fa-f]{2})")
+_CONTROL_REQUEST = b"shutdown\n"
+_CONTROL_ACK = b"ack\n"
+_CONTROL_REJECTED = b"error\n"
+_CONTROL_SOCKET_MODE = 0o600
+_CONTROL_TIMEOUT = 2.0
 
 
 @contextmanager
@@ -184,6 +194,125 @@ class _MonitorQueryServer(ThreadingHTTPServer):
 
     database_path: Path
     allowed_origins: frozenset[str]
+
+
+class _MonitorAPIControlHandler(socketserver.BaseRequestHandler):
+    server: _MonitorAPIControlServer
+
+    def handle(self) -> None:
+        self.request.settimeout(_CONTROL_TIMEOUT)
+        message = bytearray()
+        try:
+            while len(message) <= len(_CONTROL_REQUEST):
+                chunk = self.request.recv(len(_CONTROL_REQUEST) + 1 - len(message))
+                if not chunk:
+                    break
+                message.extend(chunk)
+        except (OSError, socket.timeout):
+            message.clear()
+
+        if bytes(message) != _CONTROL_REQUEST:
+            try:
+                self.request.sendall(_CONTROL_REJECTED)
+            except OSError:
+                pass
+            return
+
+        try:
+            self.request.sendall(_CONTROL_ACK)
+        except OSError:
+            return
+        self.server.api_server.shutdown()
+
+
+class _MonitorAPIControlServer(socketserver.ThreadingUnixStreamServer):
+    daemon_threads = True
+    block_on_close = False
+
+    def __init__(self, api_server: _MonitorQueryServer, socket_path: str | Path) -> None:
+        self.api_server = api_server
+        self.control_socket_path = Path(socket_path)
+        self._socket_identity: tuple[int, int] | None = None
+        self.control_socket_path.parent.mkdir(parents=True, exist_ok=True)
+        super().__init__(str(self.control_socket_path), _MonitorAPIControlHandler)
+
+    def server_bind(self) -> None:
+        previous_umask = os.umask(0o177)
+        try:
+            super().server_bind()
+        finally:
+            os.umask(previous_umask)
+
+        socket_info = self.control_socket_path.lstat()
+        self._socket_identity = (socket_info.st_dev, socket_info.st_ino)
+        if (
+            not stat.S_ISSOCK(socket_info.st_mode)
+            or socket_info.st_uid != os.getuid()
+            or stat.S_IMODE(socket_info.st_mode) != _CONTROL_SOCKET_MODE
+        ):
+            raise OSError("monitor API control socket must be owned by this user with mode 0600")
+
+    def server_close(self) -> None:
+        try:
+            super().server_close()
+        finally:
+            self._unlink_owned_socket()
+
+    def _unlink_owned_socket(self) -> None:
+        if self._socket_identity is None:
+            return
+        try:
+            socket_info = self.control_socket_path.lstat()
+        except FileNotFoundError:
+            return
+        if (
+            stat.S_ISSOCK(socket_info.st_mode)
+            and socket_info.st_uid == os.getuid()
+            and (socket_info.st_dev, socket_info.st_ino) == self._socket_identity
+        ):
+            self.control_socket_path.unlink()
+
+
+def create_control_server(
+    api_server: _MonitorQueryServer,
+    socket_path: str | Path,
+) -> _MonitorAPIControlServer:
+    """Create an owner-only Unix control socket without replacing an existing path."""
+    return _MonitorAPIControlServer(api_server, socket_path)
+
+
+def request_shutdown(socket_path: str | Path) -> bytes:
+    """Request graceful shutdown through a private managed-API control socket."""
+    path = Path(socket_path)
+    try:
+        socket_info = path.lstat()
+    except FileNotFoundError:
+        raise OSError(f"monitor API control socket is absent: {path}") from None
+    if (
+        not stat.S_ISSOCK(socket_info.st_mode)
+        or socket_info.st_uid != os.getuid()
+        or stat.S_IMODE(socket_info.st_mode) != _CONTROL_SOCKET_MODE
+    ):
+        raise OSError(f"monitor API control socket is not a private socket owned by this user: {path}")
+
+    try:
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as connection:
+            connection.settimeout(_CONTROL_TIMEOUT)
+            connection.connect(str(path))
+            connection.sendall(_CONTROL_REQUEST)
+            connection.shutdown(socket.SHUT_WR)
+            response = bytearray()
+            while len(response) <= len(_CONTROL_ACK):
+                chunk = connection.recv(len(_CONTROL_ACK) + 1 - len(response))
+                if not chunk:
+                    break
+                response.extend(chunk)
+    except OSError as error:
+        raise OSError(f"cannot reach monitor API control socket {path}: {error}") from None
+
+    if bytes(response) != _CONTROL_ACK:
+        raise OSError(f"monitor API control socket rejected the shutdown request: {path}")
+    return bytes(response)
 
 
 class _MonitorQueryHandler(BaseHTTPRequestHandler):
@@ -367,24 +496,48 @@ def _parser() -> argparse.ArgumentParser:
         action="append",
         help="additional exact loopback HTTP origin allowed for browser reads; may be repeated",
     )
+    parser.add_argument(
+        "--control-socket",
+        help="optional owner-only Unix socket for the managed graceful-shutdown request",
+    )
     return parser
 
 
 def main(argv: Sequence[str] | None = None) -> int:
     args = _parser().parse_args(argv)
+    server: _MonitorQueryServer | None = None
+    control_server: _MonitorAPIControlServer | None = None
     try:
         server = create_server(args.db, port=args.port, allowed_origins=args.allow_origin)
+        if args.control_socket is not None:
+            control_server = create_control_server(server, args.control_socket)
     except (OSError, ValueError) as error:
+        if control_server is not None:
+            control_server.server_close()
+        if server is not None:
+            server.server_close()
         print(f"error: {error}", file=sys.stderr)
         return 2
 
-    print(f"Product query API listening at http://127.0.0.1:{server.server_port}", file=sys.stderr)
+    assert server is not None
+    control_thread = None
     try:
+        if control_server is not None:
+            control_thread = threading.Thread(target=control_server.serve_forever, daemon=True)
+            control_thread.start()
+        print(f"Product query API listening at http://127.0.0.1:{server.server_port}", file=sys.stderr)
         server.serve_forever()
     except KeyboardInterrupt:
         pass
     finally:
-        server.server_close()
+        try:
+            if control_server is not None:
+                if control_thread is not None and control_thread.is_alive():
+                    control_server.shutdown()
+                    control_thread.join(timeout=2)
+                control_server.server_close()
+        finally:
+            server.server_close()
     return 0
 
 

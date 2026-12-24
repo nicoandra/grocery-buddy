@@ -118,7 +118,52 @@ class SQLiteMonitorStore:
         *,
         observed_at: datetime | None = None,
     ) -> int:
-        """Ingest a structured favorites or purchased-products response."""
+        """Ingest one structured favorites or purchased-products response."""
+        return self.ingest_responses(((tool_name, response),), observed_at=observed_at)[0]
+
+    def ingest_responses(
+        self,
+        responses: Sequence[tuple[str, Mapping[str, object]]],
+        *,
+        observed_at: datetime | None = None,
+    ) -> list[int]:
+        """Validate and ingest multiple monitor sources in one SQLite transaction."""
+        captured_at = _timestamp(observed_at)
+        batches = [self._prepare_response(tool_name, response) for tool_name, response in responses]
+        with self._connection() as connection:
+            for source, prepared in batches:
+                for code, name, saved_quantity, price_minor, regular_price_minor, on_sale, payload_json in prepared:
+                    connection.execute(
+                        """INSERT INTO monitor_product (store, product_code, name, first_seen_at, last_seen_at)
+                           VALUES ('metro', ?, ?, ?, ?)
+                           ON CONFLICT (store, product_code) DO UPDATE SET
+                             name = excluded.name,
+                             first_seen_at = MIN(monitor_product.first_seen_at, excluded.first_seen_at),
+                             last_seen_at = MAX(monitor_product.last_seen_at, excluded.last_seen_at)""",
+                        (code, name, captured_at, captured_at),
+                    )
+                    connection.execute(
+                        """INSERT INTO monitor_source (store, product_code, source, saved_quantity, last_seen_at)
+                           VALUES ('metro', ?, ?, ?, ?)
+                           ON CONFLICT (store, product_code, source) DO UPDATE SET
+                             saved_quantity = excluded.saved_quantity,
+                             last_seen_at = MAX(monitor_source.last_seen_at, excluded.last_seen_at)""",
+                        (code, source, saved_quantity, captured_at),
+                    )
+                    connection.execute(
+                        """INSERT INTO price_observation (
+                             store, product_code, source, observed_at, price_minor,
+                             regular_price_minor, currency, on_sale, payload_json
+                           ) VALUES ('metro', ?, ?, ?, ?, ?, 'CAD', ?, ?)""",
+                        (code, source, captured_at, price_minor, regular_price_minor, on_sale, payload_json),
+                    )
+        return [len(prepared) for _, prepared in batches]
+
+    def _prepare_response(
+        self,
+        tool_name: str,
+        response: Mapping[str, object],
+    ) -> tuple[str, list[tuple[str, str, int | None, int | None, int | None, int | None, str]]]:
         try:
             source, products_key = _TOOL_SOURCES[tool_name]
         except KeyError:
@@ -129,7 +174,6 @@ class SQLiteMonitorStore:
         if not isinstance(products, Sequence) or isinstance(products, (str, bytes, bytearray)):
             raise ValueError(f"Metro {tool_name} response must contain a {products_key} list")
 
-        captured_at = _timestamp(observed_at)
         prepared: list[tuple[str, str, int | None, int | None, int | None, int | None, str]] = []
         seen_codes: set[str] = set()
         for product in products:
@@ -158,34 +202,7 @@ class SQLiteMonitorStore:
             on_sale = _optional_bool(product, "on_sale")
             payload_json = json.dumps(dict(product), ensure_ascii=False, separators=(",", ":"), default=str)
             prepared.append((code, name.strip(), saved_quantity, price_minor, regular_price_minor, on_sale, payload_json))
-
-        with self._connection() as connection:
-            for code, name, saved_quantity, price_minor, regular_price_minor, on_sale, payload_json in prepared:
-                connection.execute(
-                    """INSERT INTO monitor_product (store, product_code, name, first_seen_at, last_seen_at)
-                       VALUES ('metro', ?, ?, ?, ?)
-                       ON CONFLICT (store, product_code) DO UPDATE SET
-                         name = excluded.name,
-                         first_seen_at = MIN(monitor_product.first_seen_at, excluded.first_seen_at),
-                         last_seen_at = MAX(monitor_product.last_seen_at, excluded.last_seen_at)""",
-                    (code, name, captured_at, captured_at),
-                )
-                connection.execute(
-                    """INSERT INTO monitor_source (store, product_code, source, saved_quantity, last_seen_at)
-                       VALUES ('metro', ?, ?, ?, ?)
-                       ON CONFLICT (store, product_code, source) DO UPDATE SET
-                         saved_quantity = excluded.saved_quantity,
-                         last_seen_at = MAX(monitor_source.last_seen_at, excluded.last_seen_at)""",
-                    (code, source, saved_quantity, captured_at),
-                )
-                connection.execute(
-                    """INSERT INTO price_observation (
-                         store, product_code, source, observed_at, price_minor,
-                         regular_price_minor, currency, on_sale, payload_json
-                       ) VALUES ('metro', ?, ?, ?, ?, ?, 'CAD', ?, ?)""",
-                    (code, source, captured_at, price_minor, regular_price_minor, on_sale, payload_json),
-                )
-        return len(prepared)
+        return source, prepared
 
     def list_monitored_products(self) -> list[dict[str, object]]:
         with self._connection() as connection:

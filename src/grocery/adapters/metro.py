@@ -4,9 +4,10 @@ import hmac
 import os
 import re
 import sys
-from collections.abc import Mapping, Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
+from typing import TypeVar
 from urllib.parse import urlsplit
 
 from grocery.adapters import register_adapter
@@ -15,6 +16,8 @@ from grocery.models import CartLine, Product
 
 
 _LANGUAGE = "fr"
+_MAX_PURCHASED_PAGES = 50
+_SNAPSHOT_RESULT = TypeVar("_SNAPSHOT_RESULT")
 _PRODUCT_CODE = re.compile(r"\d{1,14}\Z")
 _STORE_ID = re.compile(r"\d{1,8}\Z")
 _SIZE = re.compile(r"\s*(\d+(?:[.,]\d+)?)\s*(g|kg|ml|l)\s*\Z", re.IGNORECASE)
@@ -146,6 +149,76 @@ def _cookie_file() -> Path:
             "METRO_TEST_SESSION_CONFIRMED_SHA256 does not match METRO_COOKIES_FILE; no MCP process was started"
         )
     return path
+
+
+def _call_tool_session(
+    operation: Callable[
+        [Callable[[str, Mapping[str, object]], Awaitable[Mapping[str, object]]]],
+        Awaitable[_SNAPSHOT_RESULT],
+    ]
+) -> _SNAPSHOT_RESULT:
+    """Run related read-only tools through one confirmed MCP process/session."""
+    cookie_file = _cookie_file()
+    try:
+        from mcp import Client, StdioServerParameters
+    except ImportError:
+        raise UnsupportedOperation("Install the optional Metro dependencies with the project's metro extra") from None
+
+    server = StdioServerParameters(
+        command=sys.executable,
+        args=["-I", "-m", "metro_inc_mcp"],
+        env={
+            "METRO_COOKIES_FILE": str(cookie_file),
+            "METRO_BANNER": "metro",
+            "METRO_LANGUAGE": _LANGUAGE,
+        },
+    )
+
+    async def call() -> _SNAPSHOT_RESULT:
+        async with Client(server) as client:
+            async def invoke(name: str, arguments: Mapping[str, object]) -> Mapping[str, object]:
+                try:
+                    result = await client.call_tool(name, dict(arguments))
+                except Exception:
+                    raise UnsupportedOperation(
+                        f"Metro MCP {name} failed; check the dedicated test session and stop on any CAPTCHA, MFA, or access-control denial"
+                    ) from None
+                if getattr(result, "is_error", False) is True:
+                    raise UnsupportedOperation(
+                        f"Metro MCP {name} returned a tool error; stop if Metro showed a CAPTCHA, MFA, or access-control denial"
+                    )
+                structured = getattr(result, "structured_content", None)
+                if not isinstance(structured, Mapping):
+                    raise UnsupportedOperation(f"Metro MCP {name} returned no structured result; no success was inferred")
+                return structured
+
+            return await operation(invoke)
+
+    try:
+        return asyncio.run(call())
+    except UnsupportedOperation:
+        raise
+    except Exception:
+        raise UnsupportedOperation(
+            "Metro MCP read-only snapshot failed; check the dedicated test session and stop on any CAPTCHA, MFA, or access-control denial"
+        ) from None
+
+
+def _purchased_page(response: object, requested_page: int) -> tuple[int, list[Mapping[str, object]]]:
+    if not isinstance(response, Mapping):
+        raise UnsupportedOperation("Metro purchased-products response was not an object")
+    page = response.get("page")
+    if type(page) is not int or page != requested_page:
+        raise UnsupportedOperation("Metro returned an unexpected purchased-products page")
+    total = response.get("total")
+    if type(total) is not int or total < 0:
+        raise UnsupportedOperation("Metro purchased-products total was missing or invalid")
+    products = response.get("products")
+    if not isinstance(products, Sequence) or isinstance(products, (str, bytes, bytearray)):
+        raise UnsupportedOperation("Metro purchased-products response did not contain a product list")
+    if any(not isinstance(product, Mapping) for product in products):
+        raise UnsupportedOperation("Metro purchased-products page contained an invalid product")
+    return total, list(products)
 
 
 def _call_tool(name: str, arguments: Mapping[str, object]) -> Mapping[str, object]:
@@ -309,6 +382,42 @@ class MetroAdapter:
         if type(page) is not int or not 1 <= page <= 50:
             raise UnsupportedOperation("Metro purchased-products page must be an integer from 1 to 50")
         return _call_tool("view_purchased_products", {"page": page, "language": _LANGUAGE})
+
+    def view_monitor_snapshot(
+        self,
+    ) -> tuple[Mapping[str, object], dict[str, object], int, int]:
+        """Fetch favorites and all purchased pages within one confirmed MCP session."""
+        async def collect(call_tool):
+            favorites = await call_tool("view_favorites", {"language": _LANGUAGE})
+            first_page = await call_tool("view_purchased_products", {"page": 1, "language": _LANGUAGE})
+            total, products = _purchased_page(first_page, 1)
+            if total == 0:
+                if products:
+                    raise UnsupportedOperation("Metro reported zero purchased products but returned products")
+                return favorites, {**first_page, "products": products}, total, 1
+            if not products or len(products) > total:
+                raise UnsupportedOperation("Metro returned an incomplete purchased-products page")
+
+            page = 1
+            while len(products) < total:
+                if page >= _MAX_PURCHASED_PAGES:
+                    raise UnsupportedOperation("Metro purchased-products pagination exceeded 50 pages")
+                page += 1
+                response = await call_tool("view_purchased_products", {"page": page, "language": _LANGUAGE})
+                page_total, page_products = _purchased_page(response, page)
+                if page_total != total:
+                    raise UnsupportedOperation("Metro purchased-products total changed during pagination")
+                if not page_products:
+                    raise UnsupportedOperation(
+                        "Metro purchased-products pagination is incomplete; the reported total was not reached"
+                    )
+                products.extend(page_products)
+                if len(products) > total:
+                    raise UnsupportedOperation("Metro purchased-products pages exceeded the reported total")
+
+            return favorites, {**first_page, "products": products}, total, page
+
+        return _call_tool_session(collect)
 
     def list_cart(self) -> list[CartLine]:
         response = _call_tool("view_cart", {"language": _LANGUAGE})

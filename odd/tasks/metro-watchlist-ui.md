@@ -40,6 +40,8 @@ S4: “Add to your TODO list:
 
 S5: Selected option: “Extend storage, refresh, API, and UI”. Effect: “Persist authoritative store/product URL data, expose it through the API, and render store names and links. This expands the task across multiple layers.”
 
+S6: “Tried to start the API, but port is used. Do we have any way to kill running instances? We should have one in the makefile”
+
 ## Tasks
 
 - T1 [S1, S3] — Provide a local query-only API for product discovery and product price-history data backed by SQLite; enforce read-only database access and no write endpoints; keep Metro refresh user-invoked and separate. Route: `/product-explorer` data queries. Commit: `b8c5647` (`feat(api): add read-only monitor query API`).
@@ -48,6 +50,7 @@ S5: Selected option: “Extend storage, refresh, API, and UI”. Effect: “Pers
 - T4 [S1, S3] — Verify read-only API/SQLite behavior, UI wiring, responsive layouts, accessibility, and visual fidelity against the artboard; verify the explorer does not trigger Metro refresh or mutate cart state. Route: `/product-explorer`. Status: done. Commit: `e15b95d`.
 - T5 [S5] — Persist explicit store identity and optional authoritative product URL through monitor storage, refresh, and API; add an additive nullable URL migration only if needed; never guess or construct product URLs. Route: `/product-explorer` data path. Status: in_progress. Commit: pending.
 - T6 [S4-S5] — Make the product list independently scrollable; remove all copy specified in S4; display the explicit store name and a product-page link using authoritative URL data. Route: `/product-explorer`. Status: pending until T5 is complete. Commit: pending.
+- T7 [T1, S3, S6] — Start the API from the foreground `make monitor-api` target with a project-local owner-only (0600) Unix-domain control socket; implement `make monitor-api-stop` as an exact shutdown request/ack over that socket, never by PID, signal, or TCP-port identification. Reject malformed/unexpected messages and fail safely for absent, stale, or occupied socket paths without unlinking arbitrary files. Preserve the read-only HTTP behavior and document that stop applies only to instances started with the managed Make target. Route: local monitor API process lifecycle. Status: blocked (native review cannot proceed because the user-authorized capture limit is exhausted). Commit: pending.
 
 Risk (high): A localhost DB/API can still be reached by local processes or potentially induced requests from hostile web pages; restrict the service to loopback, constrain allowed origins/hosts, and expose only the required read-only query surface.
 
@@ -87,3 +90,11 @@ L4: Add to your TODO list:
 L5: “commit what we have. then implement the changes of your todo list”
 
 L6: User-selected option: “Extend storage, refresh, API, and UI”. Offered effect: “Persist authoritative store/product URL data, expose it through the API, and render store names and links. This expands the task across multiple layers.”
+
+L7: User reported an occupied API port and chose to leave the currently running instance untouched. Added a PID-verified `monitor-api-stop` requirement and scoped tests; test coverage uses a fake `ps` and a dry run for the SIGTERM branch. No process signals, database operations, or network calls were performed. Independent verification remains pending for this high-risk process-stop behavior.
+
+L8: User-selected option: “Leave it running; add the target”. The existing API instance was left untouched while stop control was changed to an owner-only Unix-domain request/ack channel; no process was signaled.
+
+L9: “Tried to start the API, but port is used. Do we have any way to kill running instances? We should have one in the makefile”
+
+L10: Parent test results: `.venv/bin/python -m pytest tests/test_monitor_api_stop.py -q` — 7 passed; `.venv/bin/python -m pytest tests/test_monitor_api.py -q` — 9 passed, 9 subtests; `git diff --check` — passed. The independent verifier’s verdict was T7 met. Caveat: a same-user process can replace the socket path between `lstat` and `unlink`. Native assess failed because of an untracked-file declaration; the subsequent inspect offered a fresh start. No START or capture occurred because the user-authorized capture limit is exhausted.

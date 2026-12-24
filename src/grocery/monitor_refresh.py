@@ -4,7 +4,6 @@ import argparse
 import json
 import sqlite3
 import sys
-from collections.abc import Mapping, Sequence
 from datetime import datetime, timezone
 from pathlib import Path
 from grocery.adapters.base import UnsupportedOperation
@@ -12,52 +11,6 @@ from grocery.adapters.metro import MetroAdapter
 from grocery.storage import SQLiteMonitorStore
 
 _DEFAULT_DATABASE_PATH = ".local/metro-monitor.sqlite3"
-_MAX_PURCHASED_PAGES = 50
-
-
-def _purchased_page(response: object, requested_page: int) -> tuple[int, list[Mapping[str, object]]]:
-    if not isinstance(response, Mapping):
-        raise UnsupportedOperation("Metro purchased-products response was not an object")
-    page = response.get("page")
-    if type(page) is not int or page != requested_page:
-        raise UnsupportedOperation("Metro returned an unexpected purchased-products page")
-    total = response.get("total")
-    if type(total) is not int or total < 0:
-        raise UnsupportedOperation("Metro purchased-products total was missing or invalid")
-    products = response.get("products")
-    if not isinstance(products, Sequence) or isinstance(products, (str, bytes, bytearray)):
-        raise UnsupportedOperation("Metro purchased-products response did not contain a product list")
-    if any(not isinstance(product, Mapping) for product in products):
-        raise UnsupportedOperation("Metro purchased-products page contained an invalid product")
-    return total, list(products)
-
-
-def _all_purchased_products(adapter: MetroAdapter) -> tuple[dict[str, object], int, int]:
-    first_page = adapter.view_purchased_products(1)
-    total, products = _purchased_page(first_page, 1)
-    if total == 0:
-        if products:
-            raise UnsupportedOperation("Metro reported zero purchased products but returned products")
-        return {**first_page, "products": products}, total, 1
-    if not products or len(products) > total:
-        raise UnsupportedOperation("Metro returned an incomplete purchased-products page")
-
-    page = 1
-    while len(products) < total:
-        if page >= _MAX_PURCHASED_PAGES:
-            raise UnsupportedOperation("Metro purchased-products pagination exceeded 50 pages")
-        page += 1
-        response = adapter.view_purchased_products(page)
-        page_total, page_products = _purchased_page(response, page)
-        if page_total != total:
-            raise UnsupportedOperation("Metro purchased-products total changed during pagination")
-        if not page_products:
-            raise UnsupportedOperation("Metro purchased-products pagination is incomplete; the reported total was not reached")
-        products.extend(page_products)
-        if len(products) > total:
-            raise UnsupportedOperation("Metro purchased-products pages exceeded the reported total")
-
-    return {**first_page, "products": products}, total, page
 
 
 def refresh_monitor(
@@ -67,19 +20,21 @@ def refresh_monitor(
     observed_at: datetime | None = None,
 ) -> dict[str, object]:
     """Fetch the read-only Metro monitor sources and append one timestamped snapshot."""
-    store = SQLiteMonitorStore(database_path)
     metro = adapter or MetroAdapter()
-    favorites_response = metro.view_favorites()
-    purchased_response, purchased_total, purchased_pages = _all_purchased_products(metro)
+    favorites_response, purchased_response, purchased_total, purchased_pages = metro.view_monitor_snapshot()
     captured_at = observed_at or datetime.now(timezone.utc)
     if captured_at.tzinfo is None or captured_at.utcoffset() is None:
         raise ValueError("observed_at must be timezone-aware")
     captured_at = captured_at.astimezone(timezone.utc)
     timestamp = captured_at.isoformat().replace("+00:00", "Z")
 
-    favorites_count = store.ingest_response("view_favorites", favorites_response, observed_at=captured_at)
-    purchased_count = store.ingest_response(
-        "view_purchased_products", purchased_response, observed_at=captured_at
+    store = SQLiteMonitorStore(database_path)
+    favorites_count, purchased_count = store.ingest_responses(
+        [
+            ("view_favorites", favorites_response),
+            ("view_purchased_products", purchased_response),
+        ],
+        observed_at=captured_at,
     )
     note = favorites_response.get("note")
     return {

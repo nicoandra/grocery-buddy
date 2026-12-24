@@ -1,0 +1,27 @@
+{
+  "title": "Metro Watchlist Dashboard",
+  "brief": "A calm grocery-price watchlist for tracking shelf-price history, recent observations, and data freshness, with room for future product search and cart workflows.",
+  "artboards": [
+    {
+      "file": "01-chart-first.html",
+      "title": "Chart-first watchlist",
+      "tradeoff": "Immediate trend visibility; product comparison is secondary",
+      "width": 1440,
+      "height": 900
+    },
+    {
+      "file": "02-product-explorer.html",
+      "title": "Product explorer",
+      "tradeoff": "Fast discovery and selection; less room for at-a-glance portfolio trends",
+      "width": 1440,
+      "height": 900
+    },
+    {
+      "file": "03-calm-overview.html",
+      "title": "Calm overview",
+      "tradeoff": "Strong overall trends and freshness context; less dense product detail",
+      "width": 1440,
+      "height": 900
+    }
+  ]
+}

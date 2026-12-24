@@ -32,8 +32,12 @@ def mock_mcp(
     call_error=None,
     cookie_contents=_TEST_COOKIE_CONTENTS,
     confirmed_cookie_sha256=None,
+    call_results=None,
+    cookie_contents_after_first_call=None,
 ):
     state = {"parameters": [], "calls": [], "lifecycle": [], "cookie_reads": []}
+    cookie_state = {"contents": cookie_contents}
+    call_index = 0
 
     class StdioServerParameters:
         def __init__(self, *, command, args, env):
@@ -55,10 +59,15 @@ def mock_mcp(
             return False
 
         async def call_tool(self, name, arguments):
+            nonlocal call_index
             state["calls"].append((name, arguments))
             if call_error:
                 raise call_error
-            return result
+            response = call_results[call_index] if call_results is not None else result
+            call_index += 1
+            if call_index == 1 and cookie_contents_after_first_call is not None:
+                cookie_state["contents"] = cookie_contents_after_first_call
+            return response
 
     sdk = types.ModuleType("mcp")
     sdk.Client = Client
@@ -75,7 +84,7 @@ def mock_mcp(
 
     def read_cookie_file(path):
         state["cookie_reads"].append(path)
-        return cookie_contents
+        return cookie_state["contents"]
 
     with (
         patch.dict(sys.modules, {"mcp": sdk}),
@@ -395,3 +404,79 @@ class MetroAdapterTests(TestCase):
                 self.adapter.search("tomates")
         self.assertNotIn("private server detail", str(raised.exception))
         self.assertEqual(mcp["lifecycle"], ["entered", "exited"])
+
+    def test_separate_tool_processes_reject_cookie_rotation_after_first_call(self):
+        responses = [
+            ToolResult({"favorites": []}),
+            ToolResult({"page": 1, "total": 0, "products": []}),
+        ]
+        with mock_mcp(call_results=responses, cookie_contents_after_first_call=b"rotated-cookie-file") as mcp:
+            self.adapter.view_favorites()
+            with self.assertRaisesRegex(UnsupportedOperation, "does not match METRO_COOKIES_FILE"):
+                self.adapter.view_purchased_products(1)
+
+        self.assertEqual(len(mcp["parameters"]), 1)
+        self.assertEqual(mcp["calls"], [("view_favorites", {"language": "fr"})])
+
+    def test_monitor_snapshot_keeps_one_session_across_cookie_refresh(self):
+        products = [
+            {"code": "0001", "name": "Product 1"},
+            {"code": "0002", "name": "Product 2"},
+        ]
+        responses = [
+            ToolResult({"favorites": [], "note": "Favorites may be stale."}),
+            ToolResult({"page": 1, "total": 2, "products": products[:1]}),
+            ToolResult({"page": 2, "total": 2, "products": products[1:]}),
+        ]
+
+        with mock_mcp(call_results=responses, cookie_contents_after_first_call=b"rotated-cookie-file") as mcp:
+            favorites, purchased, total, pages = self.adapter.view_monitor_snapshot()
+
+        self.assertEqual(mcp["lifecycle"], ["entered", "exited"])
+        self.assertEqual(mcp["cookie_reads"], [Path(_TEST_COOKIE_FILE)])
+        self.assertEqual(mcp["calls"], [
+            ("view_favorites", {"language": "fr"}),
+            ("view_purchased_products", {"page": 1, "language": "fr"}),
+            ("view_purchased_products", {"page": 2, "language": "fr"}),
+        ])
+        self.assertEqual(favorites["favorites"], [])
+        self.assertEqual(purchased["products"], products)
+        self.assertEqual((total, pages), (2, 2))
+
+    def test_monitor_snapshot_accepts_empty_purchased_list(self):
+        responses = [
+            ToolResult({"favorites": [], "note": None}),
+            ToolResult({"page": 1, "total": 0, "products": []}),
+        ]
+        with mock_mcp(call_results=responses) as mcp:
+            favorites, purchased, total, pages = self.adapter.view_monitor_snapshot()
+
+        self.assertEqual(favorites["favorites"], [])
+        self.assertEqual(purchased["products"], [])
+        self.assertEqual((total, pages), (0, 1))
+        self.assertEqual(len(mcp["lifecycle"]), 2)
+
+    def test_monitor_snapshot_rejects_incomplete_pagination(self):
+        responses = [
+            ToolResult({"favorites": []}),
+            ToolResult({"page": 1, "total": 2, "products": [{"code": "0001", "name": "One"}]}),
+            ToolResult({"page": 2, "total": 2, "products": []}),
+        ]
+        with mock_mcp(call_results=responses) as mcp:
+            with self.assertRaisesRegex(UnsupportedOperation, "incomplete"):
+                self.adapter.view_monitor_snapshot()
+
+        self.assertEqual(len(mcp["calls"]), 3)
+        self.assertEqual(mcp["lifecycle"], ["entered", "exited"])
+
+    def test_monitor_snapshot_rejects_changed_total_between_pages(self):
+        responses = [
+            ToolResult({"favorites": []}),
+            ToolResult({"page": 1, "total": 2, "products": [{"code": "0001", "name": "One"}]}),
+            ToolResult({"page": 2, "total": 3, "products": [{"code": "0002", "name": "Two"}]}),
+        ]
+        with mock_mcp(call_results=responses) as mcp:
+            with self.assertRaisesRegex(UnsupportedOperation, "total changed"):
+                self.adapter.view_monitor_snapshot()
+
+        self.assertEqual(len(mcp["calls"]), 3)
