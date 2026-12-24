@@ -18,17 +18,57 @@ then, when the script runs, we'll look at what i bought, and we'll remove the it
 I want to use all those method in paralel. So once one rule matches, boom. So I'd like to do "add now", "add when convenient"; and when convenient will ask me which rule to pick; showing by default the latest rule use for that product
 ```
 
-### S3 — Selected decisions
+### S3 — Selected decisions (original; later corrections preserved in S4–S7)
 - `Local desired-items list`
-- `Review exact matches first`
+- `Review exact matches first` — historical purchase-snapshot completion path; superseded by L5–L7 and the later local simulated-cart correction in S6.
 - `Multiple rules per item`
 - `Ready immediately`
 
+### S4 — Historical favorite/wishlist and cart request (L5; superseded)
+- L5 originally requested one-way favorite-to-wishlist integration and an explicit real-Metro cart action. The favorite integration is superseded by S7 (L10–L11), and the real-Metro destination is superseded by S6 (L8–L9).
+- Retained as historical decision context only; it is not an active behavior requirement.
+
+### S5 — Ready-item eligibility and quantity choice (L6–L7)
+- “Add now” items and “Add when convenient” items with a currently matching rule are eligible for the explicit local simulated-cart action. Waiting items remain on the wishlist.
+- Preserve exact store/product-code identity. For a ready offer with an explicit minimum quantity, use the offer-derived `intended_quantity` that covers the saved desired quantity; otherwise use the saved desired quantity. Keep the saved wishlist quantity unchanged.
+- Show matching offer quantities. If matching offers imply different effective quantities, require the user to choose and confirm a quantity before local persistence for that item; do not mutate the cart for it before confirmation. If all matching offers imply the same effective quantity, no quantity ambiguity or extra choice remains.
+
+### S6 — Local simulated-cart correction (L8–L9)
+- The request is recorded verbatim at L8; the selected answer at L9 is `Move to a local mock cart — Remove it from the wishlist and show it in a clearly labeled simulated cart; never imply it reached Metro.`
+- This supersedes the real-Metro destination and remote cart-confirmation contract in S4–S5. Preserve the prior rule decisions, ready-only eligibility, effective-quantity behavior, and user choice when matching offers imply different quantities.
+- The explicit action writes to a persistent local simulated cart only, moves an item out of the active wishlist only after successful local persistence, and retains it on failed or uncertain writes. Make no network, MCP, Metro, or other retailer calls; never imply a real cart action or include checkout/purchase behavior.
+- Favorite/source membership is separate from the local simulated cart. S7 records the later explicit decision that favorites and wishlist membership are also independent.
+
+### S7 — Independent favorites and wishlist (L10–L11)
+- Selected decision: `Keep the lists independent` — favorites control crawling/indexing only. Favorite/unfavorite actions change only favorite/source membership and never add, update, or remove wishlist items.
+- Create or update wishlist items only through an explicit wishlist action in the product UI. Wishlist edits and removal do not change favorite/source membership.
+- The local simulated cart remains separate from monitor source membership and is changed only through its explicit local action under S6.
+
+### S8 — Local offer entry (L12)
+- Selected decision: `Add local offer entry — Let me enter offer minimum quantity, offer total, and single-unit baseline locally; then all three rule methods can work without retailer calls.`
+- Enter offer details locally in the Product Explorer wishlist UI for an existing monitor product-fetch observation. Store the details in a separate local offer store, apart from monitor source membership and append-only monitor price observations. Make no network, MCP, Metro, or other retailer calls.
+- Attach each entry to the exact `(store, product_code)` identity and the exact monitor observation it describes. Capture a positive integer offer minimum quantity, an explicitly supplied offer total for the item's derived intended quantity, a single-unit baseline price, and currency.
+- Use the existing S5 formula to derive `intended_quantity` and multiply the baseline by that same quantity. Show the derived intended quantity before saving so the user knows what the entered offer total covers.
+- Store all offer details entered for one monitor observation together in one timestamped batch linked to that observation. Target-total and savings use only the batch linked to the newest monitor fetch/observation for the exact identity; history-drop uses eligible recorded monitor observations under S5, which are the sole history for that rule.
+- Missing, invalid, or currency-incomparable inputs do not match. Preserve S5 restrictions: do not parse price text, infer totals, or mutate monitor data. This is a bounded local-only input path, not a source/API contract or a real cart action.
+
+### S9 — Current-fetch offers and retained batch history (L13, clarified by L14)
+- The newest stored monitor fetch/observation for an exact `(store, product_code)` is the current fetch. Only the offer batch linked to that fetch, containing all offer details entered for it, is current and eligible for target-total/savings readiness.
+- Offer batches linked to older fetches remain stored as historical values and are not current or eligible as target-total/savings evidence. If the newest fetch has no linked offer batch, target-total/savings have no current offer evidence and cannot match. New monitor fetches do not automatically call or mutate the local offer store.
+- A batch identifier plus offer identity can support alert deduplication. Keep S5 quantity/currency restrictions; retain older batches without overwriting or deleting them or adding automatic expiry. Existing monitor observations remain the sole history for the 90-day price-drop rule.
+- Local offer details are attached to the monitor observation they describe and do not mutate monitor data; there is no separate manual-price history. This path makes no retailer, network, MCP, or Metro calls and adds no user-facing input fields.
+
 ## Tasks
 
-- T1 [S1, S3] — Maintain a local desired-items list and review exact matches first. Route: TBD; Commit: TBD.
-- T2 [S2, S3] — Evaluate multiple rules per item in parallel; support “add now” and “add when convenient,” asking which rule to use for the latter and showing that product’s latest-used rule by default. Route: TBD; Commit: TBD.
-- T3 [S1, S3] — Present exact `(store, product_code)` purchase candidates for user review; only after user confirmation, mark the matching local desired item complete and remove it from the active list; keep unrelated items active; never mutate a retailer cart. Route: TBD; Commit: TBD.
+- T1 [COMPLETED; S1, S3, S7] — Local wishlist persistence + explicit CRUD only. Support exact `(store, product_code)` identities, preserve product-code strings and saved quantities, and provide local operations for explicit wishlist create/update/edit/removal. No monitor refresh, automatic favorite sync, or writes through the read-only monitor API. Blocks T2, T3, and T6. Final commit: `381581c`. Commits `de41ca2` and `495a7e1` contained the now-superseded automatic favorite sync and are not final behavior. Risk: none — favorite sync was removed in `381581c`, and monitor refresh behavior is unchanged.
+- T2 [IN PROGRESS; S2, S3, S5, S6, S8, S9] — Persist locally entered offer-detail batches linked to the exact monitor product-fetch observations they describe, and evaluate all three rule methods plus ready alerts. Support “add now” and “add when convenient,” parallel rules with OR semantics, and the latest rule set as an editable default for the exact product. Target-total and savings evaluate only the batch linked to the newest stored monitor fetch/observation for the exact identity; older linked batches remain historical, and a newest fetch without a linked batch has no current offer evidence. History-drop uses existing monitor price observations as its sole 90-day history under S5. A batch identifier plus offer identity can support alert deduplication. Route: stored wishlist item + local offer batches linked to monitor observations + monitor price observations → readiness/alert result. New fetches do not automatically call or mutate the local offer store. No retailer calls or monitor-data mutations. Depends on T1; blocks T3 and T6. Commit: TBD. Risk: item 1 (additive SQLite schema plus durable local offer batches and ready-alert records)
+  - T2a — Persistence/schema slice: `src/grocery/models.py`, `src/grocery/wishlist.py`, and `tests/test_wishlist_persistence.py`; cover rule settings/defaults, additive migration, offer-batch persistence/validation/history, and public alert persistence/deduplication. Commit: TBD. Risk: item 1 (additive schema and durable offer/alert state).
+  - T2b — Rule evaluation/readiness slice: `src/grocery/wishlist_rules.py` and `tests/test_wishlist_rules.py`; cover the three rules, current-fetch eligibility, history comparison, readiness, and alert emission/deduplication. Commit: TBD. Risk: none only if it adds no schema and service behavior tests cover the rule contract.
+- T3 [S5, S6, S7, S8, S9] — Integrate wishlist data and ready-versus-waiting states in the Product Explorer/local user flow: exact identity, explicit wishlist create/update/edit/removal, saved quantity/mode/rules, and clear readiness. Collect and display local offer minimum quantity, offer total for the derived intended quantity, single-unit baseline, and currency for the exact monitor product-fetch observation the details describe. Show the derived intended quantity before saving; display current offers only from the batch linked to the newest fetch and distinguish batches linked to older fetches as historical, non-current evidence. When the latest fetch has no linked offer batch, show that target-total/savings have no current offer evidence. Show effective simulated-cart quantities (offer-derived when an explicit matching offer minimum exists; otherwise saved quantity). Do not implement a retailer-cart action or call retailer services; new fetches do not automatically call or mutate the local offer store. Depends on T1 and T2; blocks T7. Commit: TBD.
+- T4 [S4] — **SUPERSEDED / OBSOLETE by S6 (L8–L9).** Historical task to explore and validate the Metro cart confirmation contract. Do not perform this exploration or use a Metro adapter/read-back; local persistence confirmation replaces the remote contract. Retained only to preserve task history.
+- T5 [S4, S5] — **SUPERSEDED / OBSOLETE by S6 (L8–L9).** Historical task to send ready items to the real Metro cart. Do not implement it; the active local simulated-cart work is T6–T7.
+- T6 [S6, S7] — Implement persistent local simulated-cart storage and the explicit ready-only move action. Use exact identity and the existing effective-quantity rules; preserve saved desired quantity separately. A successful confirmed local write moves the item out of the active wishlist and into the simulated cart; a failed or uncertain write leaves it active. This boundary makes no network, MCP, Metro, or other retailer calls and has no checkout/purchase behavior. Depends on T1 and T2; blocks T7. Commit: TBD.
+- T7 [S6, S7] — Integrate the simulated-cart workflow in the Product Explorer/local UI. Label the destination and action clearly as simulated/local, never imply Metro was changed, show effective quantities, and require the user's quantity choice before local persistence if matching offers imply different quantities. Only ready items can be moved; preserve waiting items and do not mutate monitor source membership. Depends on T3 and T6. Commit: TBD.
 
 ## Log
 
@@ -48,4 +88,42 @@ I want to use all those method in paralel. So once one rule matches, boom. So I'
 
 L3: Selected decisions: `Local desired-items list`; `Review exact matches first`; `Multiple rules per item`; `Ready immediately`.
 
-L4: The current purchased-product snapshot is not transaction proof; candidates require user confirmation.
+L4: The current purchased-product snapshot is not transaction proof; candidates require user confirmation. This purchase-snapshot completion path is superseded by L5–L6.
+
+L5:
+```text
+Your conclusion is wrong. "Favorites" are items we should add in our DB for "crawling and indexing". This keeps prices available in our DB. "Wishlist" are items I want to buy either "now" or "when they drop". We'll remove items from the "wishlist" when we say "send to cart", which will open the real metro cart and add the items of the wishlist. When the items are added to the REAL cart, they disappear from my wishlist. Then I take care of buying them.
+```
+
+L6:
+```text
+Ready items only — Only Add now items and items with a currently matching rule can be sent; waiting items remain on the wishlist.
+```
+
+L7:
+```text
+Choose before sending — “Show the matching offer quantities and let me choose; don't add that item until I confirm a quantity.”
+```
+
+L8:
+```text
+lets make a "mocked" add to cart for now, so we can rely on local without accessing external resources
+```
+
+L9: Selected decision: `Move to a local mock cart — Remove it from the wishlist and show it in a clearly labeled simulated cart; never imply it reached Metro.`
+
+L10:
+```text
+Need to know what is that T1 thing you came up with. We might just ignore it if it doesn't make sense to me
+```
+
+L11: Selected decision: `Keep the lists independent` — `Favorites only control crawling/indexing. Add wishlist items explicitly from the product UI; no automatic favorite-to-wishlist sync.`
+
+L12: Selected decision: `Add local offer entry — Let me enter offer minimum quantity, offer total, and single-unit baseline locally; then all three rule methods can work without retailer calls.`
+
+L13:
+```text
+The offers are stored historically. Each time we save a product price for that day we store all offers. Valid offers are those in the MOST RECENT PRODUCT FETCH, and we keep history for all of them. Latest entry is the current entry, older entries are historical values and not necessarily up to date.
+```
+
+L14: We don't store "manual prices". That concept does not exist.
