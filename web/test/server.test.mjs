@@ -21,6 +21,13 @@ test("development server serves the product route and type-stripped app only", a
     const page = await fetch(`${origin}/product-explorer`);
     assert.equal(page.status, 200);
     assert.match(page.headers.get("content-type") ?? "", /text\/html/);
+    const connectSrcDirectives = (page.headers.get("content-security-policy") ?? "")
+      .split(";")
+      .map(directive => directive.trim())
+      .filter(directive => directive.startsWith("connect-src "));
+    assert.deepEqual(connectSrcDirectives, [
+      "connect-src 'self' http://127.0.0.1:8765 http://127.0.0.1:8766",
+    ]);
     const favicon = await fetch(`${origin}/favicon.svg`);
     assert.equal(favicon.status, 200);
     assert.match(favicon.headers.get("content-type") ?? "", /image\/svg\+xml/);

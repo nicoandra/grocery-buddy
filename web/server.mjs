@@ -51,7 +51,7 @@ export function createDevServer() {
         "Content-Type": sourceFile ? "text/javascript; charset=utf-8" : staticFile[1],
         "Cache-Control": "no-store",
         "X-Content-Type-Options": "nosniff",
-        "Content-Security-Policy": "default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self' http://127.0.0.1:8765; object-src 'none'; base-uri 'none'",
+        "Content-Security-Policy": "default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self' http://127.0.0.1:8765 http://127.0.0.1:8766; object-src 'none'; base-uri 'none'",
         "Referrer-Policy": "no-referrer",
       });
       response.end(request.method === "HEAD" ? undefined : body);
