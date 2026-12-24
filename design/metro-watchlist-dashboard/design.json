@@ -1,6 +1,7 @@
 {
   "title": "Metro Watchlist Dashboard",
   "brief": "A calm grocery-price watchlist for tracking shelf-price history, recent observations, and data freshness, with room for future product search and cart workflows.",
+  "feature": "odd/tasks/local-shopping-watchlist.md",
   "artboards": [
     {
       "file": "01-chart-first.html",
