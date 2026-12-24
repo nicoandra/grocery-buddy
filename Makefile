@@ -2,7 +2,7 @@ PYTHON ?= .venv/bin/python
 GROCERY ?= .venv/bin/grocery
 DB_PATH ?= .local/metro-monitor.sqlite3
 
-.PHONY: install test-deps test test-storage check-metro-fixtures monitor-seed-fixtures monitor-list monitor-history monitor-api monitor-api-stop monitor-refresh metro-login-profile metro-session-check
+.PHONY: install test-deps test test-storage check-metro-fixtures monitor-seed-fixtures monitor-list monitor-history monitor-api monitor-api-stop wishlist-api monitor-refresh metro-login-profile metro-session-check
 
 install:
 	python3 -m venv .venv
@@ -40,6 +40,9 @@ monitor-api:
 monitor-api-stop:
 	@$(PYTHON) -c 'from grocery.monitor_api import request_shutdown; request_shutdown(".local/monitor-api-control.sock")'
 	@echo "Shutdown request acknowledged for the managed monitor API."
+
+wishlist-api:
+	$(PYTHON) -m grocery.wishlist_api --db "$(DB_PATH)"
 
 monitor-refresh:
 	@set -eu; \

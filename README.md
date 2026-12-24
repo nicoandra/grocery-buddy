@@ -79,6 +79,28 @@ npm --prefix web run dev
 
 The API listens at `http://127.0.0.1:8765` and explicitly allows the dev UI origin `http://127.0.0.1:5173`. Open `http://127.0.0.1:5173/product-explorer`. `make monitor-api` remains a foreground command and creates the project-local `.local/monitor-api-control.sock` with owner-only permissions. In another terminal, use `make monitor-api-stop` to send the exact local shutdown request and receive its acknowledgement; it never looks up or signals a PID and does not identify a server by TCP port. The stop target works only for API instances started with the managed `make monitor-api` target. An already-running instance without this control socket is left untouched. To populate an empty local database, use `make monitor-seed-fixtures`; `make monitor-refresh` remains a separate, explicit user-invoked operation.
 
+### Local wishlist and offer API (T3a)
+
+The Python wishlist boundary is a separate foreground service; it does not change the monitor API, which remains GET/HEAD-only. Start it against the same local SQLite file with:
+
+```sh
+make wishlist-api
+```
+
+It binds only to `http://127.0.0.1:8766`; the command uses `DB_PATH` and can be run alongside `make monitor-api`. See `.venv/bin/python -m grocery.wishlist_api --help` for command help. This T3a boundary is not yet called by the Product Explorer UI; that wiring is T3b.
+
+The exact public routes are:
+
+- `GET /api/wishlist` lists exact `(store, product_code)` identities, saved rules/quantity, all local offer batches, the newest stored monitor observation and linked current batch (if any), and current readiness.
+- `PUT /api/wishlist` explicitly adds or updates one item. The JSON object requires `store`, string `product_code`, positive integer `desired_quantity`, `mode` (`add_now` or `when_convenient`), and `rules`. Each rule has a `method` (`target_total`, `savings`, or `history_drop`), optional boolean `enabled`, and exactly one threshold: integer `threshold_minor` with uppercase three-letter `currency`, or decimal-string `threshold_percent` without a currency.
+- `DELETE /api/wishlist/{store}/{product_code}` explicitly removes only that exact identity. URL-encode each path segment (for example, product codes containing `/`) without changing the saved string.
+- `POST /api/wishlist/{store}/{product_code}/offers` accepts `{"observation_id": 42, "offers": [{"minimum_quantity": 3, "offer_total_quantity": 3, "offer_total_minor": 900, "single_unit_baseline_minor": 400, "currency": "CAD"}]}` and saves one non-empty batch for the exact observation. The total quantity must equal the quantity derived from the saved wishlist quantity and offer minimum.
+- `GET /api/wishlist/alerts` lists persisted ready-alert history.
+
+A wishlist or alert-list GET evaluates active wishlist items through `WishlistRuleService`. A current match is persisted as an alert during that evaluation; the store deduplicates by exact identity, rule key, and monitor observation, so repeating the GET does not create duplicate alerts. Readiness is recalculated from the newest stored observation for that exact identity. Offer batches stay historical, and only a batch linked to that newest observation is current evidence for target-total/savings rules; history-drop uses monitor observations. Alert history is retained when later evaluations are no longer ready.
+
+JSON writes (`PUT` and `POST`) require `application/json` and bodies no larger than 64 KiB; `DELETE` accepts no body. The Host must exactly match `127.0.0.1:8766`; any supplied Origin must exactly equal `http://127.0.0.1:5173`. CORS preflight is limited to the route's supported methods and the `Content-Type` request header—there is no wildcard origin. Requests without an Origin are accepted for local command-line use. The service only reads and writes the local SQLite database; it does not refresh monitor data or call adapters, MCP, Metro, retailers, or network services. There are no simulated-cart or checkout routes.
+
 Run the UI checks with:
 
 ```sh
