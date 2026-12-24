@@ -11,12 +11,13 @@ from grocery.wishlist import SQLiteWishlistStore
 
 
 class _FakeMetroAdapter:
-    def __init__(self, favorites, purchased):
+    def __init__(self, favorites, purchased=()):
         self.favorites = {"favorites": favorites, "note": None}
-        self.purchased = {"products": purchased}
+        self.purchased = {"products": list(purchased)}
 
     def view_monitor_snapshot(self):
-        return self.favorites, self.purchased, len(self.purchased["products"]), 1
+        products = self.purchased["products"]
+        return self.favorites, self.purchased, len(products), 1
 
 
 class SQLiteWishlistStoreTests(unittest.TestCase):
@@ -28,7 +29,7 @@ class SQLiteWishlistStoreTests(unittest.TestCase):
     def tearDown(self):
         self.temporary_directory.cleanup()
 
-    def test_add_or_update_uses_exact_store_and_product_code_identity(self):
+    def test_add_update_remove_and_list_use_exact_identity(self):
         self.store.add_or_update_item("metro", "00123", 2)
         self.store.add_or_update_item("duff", "00123", 5)
         self.store.add_or_update_item("metro", "00123", 4)
@@ -39,145 +40,84 @@ class SQLiteWishlistStoreTests(unittest.TestCase):
         ]
         self.assertEqual(self.store.list_items(), expected)
         self.assertEqual(SQLiteWishlistStore(self.database_path).list_items(), expected)
-
-    def test_favorite_transitions_are_one_way_and_removal_survives_repeated_snapshot(self):
-        favorite = {"favorites": [{"code": "00123", "name": "Product", "quantity": 2}]}
-        self.store.sync_favorites(favorite)
-        expected = [WishlistItem(store="metro", product_code="00123", desired_quantity=2)]
-        self.assertEqual(self.store.list_items(), expected)
-
-        self.store.sync_favorites({"favorites": []})
-        self.assertEqual(self.store.list_items(), expected)
-
-        refavorited = {"favorites": [{"code": "00123", "name": "Product", "quantity": 5}]}
-        self.store.sync_favorites(refavorited)
-        refavorited_item = [WishlistItem(store="metro", product_code="00123", desired_quantity=5)]
-        self.assertEqual(self.store.list_items(), refavorited_item)
-
-        self.store.remove_item("metro", "00123")
-        self.store = SQLiteWishlistStore(self.database_path)
-        self.store.sync_favorites(refavorited)
-        self.assertEqual(self.store.list_items(), [])
-        self.store.sync_favorites({"favorites": []})
-        self.assertEqual(self.store.list_items(), [])
-        self.store.sync_favorites({"favorites": [{"code": "00123", "name": "Product", "quantity": 7}]})
+        self.assertTrue(self.store.remove_item("metro", "00123"))
+        self.assertFalse(self.store.remove_item("metro", "00123"))
         self.assertEqual(
             self.store.list_items(),
-            [WishlistItem(store="metro", product_code="00123", desired_quantity=7)],
+            [WishlistItem(store="duff", product_code="00123", desired_quantity=5)],
         )
 
-    def test_monitor_and_wishlist_favorite_state_roll_back_together(self):
-        observed_at = datetime(2025, 1, 2, 3, 4, 5, tzinfo=timezone.utc)
-        favorite = {"code": "00123", "name": "Product", "price": "2.99", "quantity": 2}
-        refresh_monitor(
-            self.database_path,
-            adapter=_FakeMetroAdapter([favorite], []),
-            observed_at=observed_at,
-        )
-        with sqlite3.connect(self.database_path) as connection:
-            connection.execute(
-                """CREATE TRIGGER fail_favorite_state_update
-                   BEFORE UPDATE OF is_favorite ON wishlist_favorite_state
-                   WHEN OLD.is_favorite = 1 AND NEW.is_favorite = 0
-                   BEGIN SELECT RAISE(ABORT, 'injected state failure'); END"""
-            )
-
-        with self.assertRaisesRegex(sqlite3.IntegrityError, "injected state failure"):
-            refresh_monitor(
-                self.database_path,
-                adapter=_FakeMetroAdapter([], []),
-                observed_at=observed_at + timedelta(minutes=1),
-            )
-
-        monitor = SQLiteMonitorStore(self.database_path)
-        self.assertEqual(monitor.list_monitored_products()[0]["sources"][0]["source"], "favorites")
-        self.assertEqual(
-            self.store.list_items(),
-            [WishlistItem(store="metro", product_code="00123", desired_quantity=2)],
-        )
-        with sqlite3.connect(self.database_path) as connection:
-            state = connection.execute(
-                "SELECT is_favorite FROM wishlist_favorite_state WHERE store = 'metro' AND product_code = '00123'"
-            ).fetchone()
-        self.assertEqual(state, (1,))
-
-    def test_first_refresh_preserves_quantity_for_preexisting_favorite(self):
-        observed_at = datetime(2025, 1, 2, 3, 4, 5, tzinfo=timezone.utc)
-        favorite = {"code": "00123", "name": "Product", "price": "2.99", "quantity": 2}
-        monitor = SQLiteMonitorStore(self.database_path)
-        monitor.ingest_response(
-            "view_favorites",
-            {"favorites": [favorite]},
-            observed_at=observed_at,
-        )
-        self.store.add_or_update_item("metro", "00123", 4)
-
-        refresh_monitor(
-            self.database_path,
-            adapter=_FakeMetroAdapter([favorite], []),
-            observed_at=observed_at + timedelta(minutes=1),
-        )
-
-        self.assertEqual(
-            self.store.list_items(),
-            [WishlistItem(store="metro", product_code="00123", desired_quantity=4)],
-        )
-
-    def test_monitor_refresh_preserves_history_and_syncs_favorite_boundaries(self):
+    def test_monitor_favorite_and_unfavorite_snapshots_do_not_change_wishlist(self):
         observed_at = datetime(2025, 1, 2, 3, 4, 5, tzinfo=timezone.utc)
         code = "00123"
         favorite = {"code": code, "name": "Product", "price": "2.99", "quantity": 2}
-        purchased = {key: value for key, value in favorite.items() if key != "quantity"}
+        expected = [
+            WishlistItem(store="duff", product_code=code, desired_quantity=7),
+            WishlistItem(store="metro", product_code=code, desired_quantity=4),
+        ]
+        self.store.add_or_update_item("metro", code, 4)
+        self.store.add_or_update_item("duff", code, 7)
+        monitor = SQLiteMonitorStore(self.database_path)
 
         refresh_monitor(
             self.database_path,
-            adapter=_FakeMetroAdapter([favorite], []),
+            adapter=_FakeMetroAdapter([favorite]),
             observed_at=observed_at,
         )
-        wishlist = SQLiteWishlistStore(self.database_path)
-        monitor = SQLiteMonitorStore(self.database_path)
-        self.assertEqual(wishlist.list_items(), [WishlistItem(store="metro", product_code=code, desired_quantity=2)])
         first_history = monitor.price_history(code)
+        self.assertEqual(self.store.list_items(), expected)
 
-        wishlist.remove_item("metro", code)
         refresh_monitor(
             self.database_path,
-            adapter=_FakeMetroAdapter([favorite], []),
+            adapter=_FakeMetroAdapter([]),
             observed_at=observed_at + timedelta(minutes=1),
         )
-        self.assertEqual(wishlist.list_items(), [])
-        second_history = monitor.price_history(code)
-        self.assertEqual(second_history[: len(first_history)], first_history)
-        self.assertEqual(len(second_history), len(first_history) + 1)
-        self.assertEqual(monitor.list_monitored_products()[0]["sources"][0]["source"], "favorites")
-
-        refresh_monitor(
-            self.database_path,
-            adapter=_FakeMetroAdapter([], [purchased]),
-            observed_at=observed_at + timedelta(minutes=2),
-        )
-        self.assertEqual(wishlist.list_items(), [])
+        self.assertEqual(self.store.list_items(), expected)
+        self.assertEqual(monitor.price_history(code), first_history)
         self.assertEqual(
             [source["source"] for source in monitor.list_monitored_products()[0]["sources"]],
-            ["purchased"],
+            ["favorites"],
         )
-        third_history = monitor.price_history(code)
-        self.assertEqual(third_history[: len(second_history)], second_history)
-        self.assertEqual(len(third_history), len(second_history) + 1)
 
-        refavorited = {**favorite, "quantity": 5}
+        self.store.remove_item("metro", code)
+        self.assertEqual(
+            [source["source"] for source in monitor.list_monitored_products()[0]["sources"]],
+            ["favorites"],
+        )
+
+    def test_favorite_snapshot_does_not_create_a_wishlist_item(self):
+        favorite = {"code": "00123", "name": "Product", "price": "2.99", "quantity": 2}
         refresh_monitor(
             self.database_path,
-            adapter=_FakeMetroAdapter([refavorited], []),
-            observed_at=observed_at + timedelta(minutes=3),
+            adapter=_FakeMetroAdapter([favorite]),
+            observed_at=datetime(2025, 1, 2, tzinfo=timezone.utc),
         )
-        self.assertEqual(
-            wishlist.list_items(),
-            [WishlistItem(store="metro", product_code=code, desired_quantity=5)],
-        )
-        fourth_history = monitor.price_history(code)
-        self.assertEqual(fourth_history[: len(third_history)], third_history)
-        self.assertEqual(len(fourth_history), len(third_history) + 1)
+        self.assertEqual(self.store.list_items(), [])
+
+    def test_legacy_favorite_state_is_neither_created_nor_modified(self):
+        with sqlite3.connect(self.database_path) as connection:
+            table = connection.execute(
+                "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'wishlist_favorite_state'"
+            ).fetchone()
+        self.assertIsNone(table)
+
+        legacy_path = Path(self.temporary_directory.name) / "legacy.sqlite3"
+        with sqlite3.connect(legacy_path) as connection:
+            connection.execute(
+                """CREATE TABLE wishlist_favorite_state (
+                     store TEXT NOT NULL, product_code TEXT NOT NULL, is_favorite INTEGER NOT NULL,
+                     PRIMARY KEY (store, product_code))"""
+            )
+            connection.execute(
+                "INSERT INTO wishlist_favorite_state VALUES ('metro', '00123', 1)"
+            )
+        legacy_store = SQLiteWishlistStore(legacy_path)
+        legacy_store.add_or_update_item("metro", "00123", 4)
+        with sqlite3.connect(legacy_path) as connection:
+            state = connection.execute(
+                "SELECT store, product_code, is_favorite FROM wishlist_favorite_state"
+            ).fetchone()
+        self.assertEqual(state, ("metro", "00123", 1))
 
 
 if __name__ == "__main__":

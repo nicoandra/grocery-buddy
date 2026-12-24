@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation
@@ -126,29 +126,12 @@ class SQLiteMonitorStore:
         responses: Sequence[tuple[str, Mapping[str, object]]],
         *,
         observed_at: datetime | None = None,
-        before_ingest: Callable[[sqlite3.Connection], None] | None = None,
-        after_ingest: Callable[[sqlite3.Connection], None] | None = None,
     ) -> list[int]:
-        """Ingest monitor sources and local companion writes in one SQLite transaction."""
+        """Validate and ingest multiple monitor sources in one SQLite transaction."""
         captured_at = _timestamp(observed_at)
         batches = [self._prepare_response(tool_name, response) for tool_name, response in responses]
         with self._connection() as connection:
-            if before_ingest is not None:
-                before_ingest(connection)
             for source, prepared in batches:
-                if source == "favorites":
-                    current_codes = {item[0] for item in prepared}
-                    previous_favorites = connection.execute(
-                        """SELECT product_code FROM monitor_source
-                           WHERE store = 'metro' AND source = 'favorites'"""
-                    ).fetchall()
-                    for previous in previous_favorites:
-                        if previous["product_code"] not in current_codes:
-                            connection.execute(
-                                """DELETE FROM monitor_source
-                                   WHERE store = 'metro' AND product_code = ? AND source = 'favorites'""",
-                                (previous["product_code"],),
-                            )
                 for code, name, saved_quantity, price_minor, regular_price_minor, on_sale, payload_json in prepared:
                     connection.execute(
                         """INSERT INTO monitor_product (store, product_code, name, first_seen_at, last_seen_at)
@@ -174,8 +157,6 @@ class SQLiteMonitorStore:
                            ) VALUES ('metro', ?, ?, ?, ?, ?, 'CAD', ?, ?)""",
                         (code, source, captured_at, price_minor, regular_price_minor, on_sale, payload_json),
                     )
-            if after_ingest is not None:
-                after_ingest(connection)
         return [len(prepared) for _, prepared in batches]
 
     def _prepare_response(

@@ -9,7 +9,6 @@ from pathlib import Path
 from grocery.adapters.base import UnsupportedOperation
 from grocery.adapters.metro import MetroAdapter
 from grocery.storage import SQLiteMonitorStore
-from grocery.wishlist import SQLiteWishlistStore
 
 _DEFAULT_DATABASE_PATH = ".local/metro-monitor.sqlite3"
 
@@ -30,26 +29,12 @@ def refresh_monitor(
     timestamp = captured_at.isoformat().replace("+00:00", "Z")
 
     store = SQLiteMonitorStore(database_path)
-    wishlist_store = SQLiteWishlistStore(database_path)
-
-    def initialize_wishlist_state(connection: sqlite3.Connection) -> None:
-        wishlist_store.initialize_transition_state(connection)
-
-    def sync_wishlist(connection: sqlite3.Connection) -> None:
-        wishlist_store.sync_favorites(
-            favorites_response,
-            connection=connection,
-            initialize_state=False,
-        )
-
     favorites_count, purchased_count = store.ingest_responses(
         [
             ("view_favorites", favorites_response),
             ("view_purchased_products", purchased_response),
         ],
         observed_at=captured_at,
-        before_ingest=initialize_wishlist_state,
-        after_ingest=sync_wishlist,
     )
     note = favorites_response.get("note")
     return {
