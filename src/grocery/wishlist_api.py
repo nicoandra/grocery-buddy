@@ -15,8 +15,15 @@ from grocery.models import (
     LocalOfferInput,
     ReadyAlert,
     RuleMatch,
+    WishlistEvaluation,
     WishlistItem,
     WishlistRule,
+)
+from grocery.simulated_cart import (
+    ReadinessSnapshotChangedError,
+    SimulatedCartItemConflictError,
+    SQLiteSimulatedCartStore,
+    WishlistItemChangedError,
 )
 from grocery.storage import SQLiteMonitorStore
 from grocery.wishlist import SQLiteWishlistStore
@@ -47,6 +54,7 @@ class _WishlistAPIServer(ThreadingHTTPServer):
         self.database_path = database_path
         self.wishlist_store = SQLiteWishlistStore(database_path)
         self.monitor_store = SQLiteMonitorStore(database_path)
+        self.simulated_cart_store = SQLiteSimulatedCartStore(database_path)
         self.rule_service = WishlistRuleService(self.wishlist_store)
         super().__init__(("127.0.0.1", port), _WishlistAPIHandler)
 
@@ -121,6 +129,16 @@ class _WishlistAPIHandler(BaseHTTPRequestHandler):
                 self._method_not_allowed("GET, PUT, OPTIONS")
                 return
 
+            if segments == ("api", "simulated-cart"):
+                if self.command != "GET":
+                    self._method_not_allowed("GET, OPTIONS")
+                    return
+                self._ensure_no_body()
+                self._send_json(200, {
+                    "items": [item.to_dict() for item in self.server.simulated_cart_store.list_items()],
+                })
+                return
+
             if segments == ("api", "wishlist", "alerts"):
                 if self.command != "GET":
                     self._method_not_allowed("GET, OPTIONS")
@@ -174,6 +192,20 @@ class _WishlistAPIHandler(BaseHTTPRequestHandler):
                 })
                 return
 
+            if (
+                len(segments) == 5
+                and segments[:2] == ("api", "wishlist")
+                and segments[4] == "simulated-cart"
+            ):
+                store, product_code = segments[2:4]
+                if self.command != "POST":
+                    self._method_not_allowed("POST, OPTIONS")
+                    return
+                self._move_to_simulated_cart(
+                    store, product_code, self._read_optional_json_object()
+                )
+                return
+
             self._not_found()
         except _APIError as error:
             headers = {"Allow": error.allow} if error.allow is not None else None
@@ -218,6 +250,8 @@ class _WishlistAPIHandler(BaseHTTPRequestHandler):
     def _route_methods(segments: tuple[str, ...]) -> set[str] | None:
         if segments == ("api", "wishlist"):
             return {"GET", "PUT"}
+        if segments == ("api", "simulated-cart"):
+            return {"GET"}
         if segments == ("api", "wishlist", "alerts"):
             return {"GET"}
         if len(segments) == 4 and segments[:2] == ("api", "wishlist"):
@@ -234,7 +268,111 @@ class _WishlistAPIHandler(BaseHTTPRequestHandler):
             and segments[4] == "offers"
         ):
             return {"POST"}
+        if (
+            len(segments) == 5
+            and segments[:2] == ("api", "wishlist")
+            and segments[4] == "simulated-cart"
+        ):
+            return {"POST"}
         return None
+
+    def _read_optional_json_object(self) -> dict[str, object]:
+        lengths = self.headers.get_all("Content-Length", [])
+        transfer_encodings = self.headers.get_all("Transfer-Encoding", [])
+        content_types = self.headers.get_all("Content-Type", [])
+        if not lengths and not transfer_encodings and not content_types:
+            return {}
+        if (
+            len(lengths) == 1
+            and not transfer_encodings
+            and lengths[0].isascii()
+            and lengths[0].isdigit()
+            and int(lengths[0]) == 0
+        ):
+            self._ensure_no_body()
+            return {}
+        return self._read_json_object()
+
+    def _move_to_simulated_cart(
+        self,
+        store: str,
+        product_code: str,
+        payload: dict[str, object],
+    ) -> None:
+        if set(payload) - {"effective_quantity"}:
+            raise _APIError(400, "invalid_request")
+        requested_quantity = payload.get("effective_quantity")
+        if "effective_quantity" in payload and (
+            type(requested_quantity) is not int or requested_quantity < 1
+        ):
+            raise _APIError(400, "invalid_request")
+
+        item = self.server.wishlist_store.get_item(store, product_code)
+        if item is None:
+            existing = self.server.simulated_cart_store.get_item(store, product_code)
+            if existing is None:
+                raise _APIError(404, "wishlist_item_not_found")
+            if requested_quantity is not None and requested_quantity != existing.effective_quantity:
+                raise _APIError(409, "simulated_cart_item_exists")
+            self._send_json(200, {"item": existing.to_dict()})
+            return
+
+        evaluation = self.server.rule_service.evaluate_item(
+            store, product_code, persist_alerts=False
+        )
+        if not evaluation.ready:
+            raise _APIError(409, "wishlist_item_not_ready")
+        eligible_quantities = self._eligible_effective_quantities(item, evaluation)
+        if requested_quantity is None and len(eligible_quantities) > 1:
+            self._send_json(409, {
+                "error": "quantity_choice_required",
+                "eligible_quantities": eligible_quantities,
+            })
+            return
+        if requested_quantity is None:
+            effective_quantity = eligible_quantities[0]
+        elif requested_quantity not in eligible_quantities:
+            raise _APIError(400, "invalid_quantity_choice")
+        else:
+            effective_quantity = requested_quantity
+
+        try:
+            moved = self.server.simulated_cart_store.move_item(
+                item,
+                effective_quantity=effective_quantity,
+                readiness_snapshot=evaluation.readiness_snapshot,
+            )
+        except ReadinessSnapshotChangedError:
+            raise _APIError(409, "readiness_changed") from None
+        except SimulatedCartItemConflictError:
+            raise _APIError(409, "simulated_cart_item_exists") from None
+        except WishlistItemChangedError:
+            raise _APIError(409, "wishlist_item_changed") from None
+        self._send_json(200, {"item": moved.to_dict()})
+
+    @staticmethod
+    def _eligible_effective_quantities(
+        item: WishlistItem,
+        evaluation: WishlistEvaluation,
+    ) -> list[int]:
+        quantities: set[int] = set()
+        for match in evaluation.matching_rules:
+            if match.rule.method not in {"target_total", "savings"}:
+                continue
+            offers = match.details.get("offers")
+            if not isinstance(offers, list):
+                continue
+            for offer in offers:
+                if not isinstance(offer, dict):
+                    continue
+                minimum_quantity = offer.get("minimum_quantity")
+                if type(minimum_quantity) is not int or minimum_quantity < 1:
+                    continue
+                quantities.add(
+                    minimum_quantity
+                    * ((item.desired_quantity + minimum_quantity - 1) // minimum_quantity)
+                )
+        return sorted(quantities) if quantities else [item.desired_quantity]
 
     def _save_offer_batch(
         self,
@@ -628,7 +766,7 @@ def create_server(
     *,
     port: int = _DEFAULT_PORT,
 ) -> _WishlistAPIServer:
-    """Create the separate local wishlist API, bound to IPv4 loopback only."""
+    """Create the separate local wishlist and simulated-cart API on loopback."""
     if type(port) is not int or not 0 <= port <= 65535:
         raise ValueError("port must be an integer between 0 and 65535")
     try:
@@ -642,7 +780,7 @@ def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="python -m grocery.wishlist_api",
         description=(
-            "Serve local wishlist and offer data at 127.0.0.1:8766. "
+            "Serve local wishlist, offer, and simulated-cart data at 127.0.0.1:8766. "
             f"Browser requests are limited to the exact origin {_ALLOWED_ORIGIN}."
         ),
     )
@@ -654,7 +792,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = _parser().parse_args(argv)
     server = create_server(args.db)
     try:
-        print(f"Serving local wishlist API at http://127.0.0.1:{server.server_port}")
+        print(f"Serving local wishlist/simulated-cart API at http://127.0.0.1:{server.server_port}")
         server.serve_forever()
     except KeyboardInterrupt:
         pass

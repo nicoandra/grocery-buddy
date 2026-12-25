@@ -1,5 +1,6 @@
 import json
 import socket
+import sqlite3
 import tempfile
 import threading
 import unittest
@@ -10,6 +11,7 @@ from urllib.error import HTTPError
 from urllib.parse import quote, urlsplit
 from urllib.request import Request, urlopen
 
+from grocery.models import LocalOfferInput
 from grocery.storage import SQLiteMonitorStore
 from grocery.wishlist_api import create_server
 
@@ -824,6 +826,547 @@ class WishlistAPITests(unittest.TestCase):
             self.assertEqual((status, after_alerts), (200, before_alerts))
             self.assertEqual(monitor.list_monitored_products(), monitored_products_before)
             self.assertEqual(monitor.price_history("000123"), price_history_before)
+
+    def test_conditional_move_uses_current_readiness_and_offer_quantity_only(self):
+        monitor = SQLiteMonitorStore(self.database_path)
+        observed_at = datetime(2025, 4, 1, 12, tzinfo=timezone.utc)
+        monitor.ingest_response(
+            "view_favorites",
+            {"favorites": [
+                {"code": "000123", "name": "Apples", "price": "12.00"},
+                {"code": "000456", "name": "Pears", "price": "8.00"},
+            ]},
+            observed_at=observed_at,
+        )
+        observations = {
+            item["product_code"]: item
+            for product_code in ("000123", "000456")
+            for item in monitor.price_history(product_code)
+        }
+        monitor_state_before = monitor.list_monitored_products()
+        history_before = {
+            code: monitor.price_history(code) for code in ("000123", "000456")
+        }
+        rule = {
+            "method": "target_total",
+            "threshold_minor": 900,
+            "currency": "CAD",
+            "threshold_percent": None,
+            "enabled": True,
+        }
+
+        with self._serve() as (_, base_url):
+            for product_code in ("000123", "000456"):
+                status, _, _ = self._request(
+                    base_url,
+                    "/api/wishlist",
+                    method="PUT",
+                    body={
+                        "store": "metro",
+                        "product_code": product_code,
+                        "desired_quantity": 2,
+                        "mode": "when_convenient",
+                        "rules": [rule],
+                    },
+                )
+                self.assertEqual(status, 200)
+
+            offer = {
+                "minimum_quantity": 3,
+                "offer_total_quantity": 3,
+                "offer_total_minor": 900,
+                "single_unit_baseline_minor": 400,
+                "currency": "CAD",
+            }
+            status, _, body = self._request(
+                base_url,
+                "/api/wishlist/metro/000123/offers",
+                method="POST",
+                body={"observation_id": observations["000123"]["id"], "offers": [offer]},
+            )
+            self.assertEqual(status, 201)
+
+            status, _, body = self._request(
+                base_url,
+                "/api/wishlist/metro/000123/simulated-cart",
+                method="POST",
+            )
+            expected_item = {
+                "store": "metro",
+                "product_code": "000123",
+                "desired_quantity": 2,
+                "effective_quantity": 3,
+            }
+            self.assertEqual((status, body), (200, {"item": expected_item}))
+
+            status, _, body = self._request(
+                base_url,
+                "/api/wishlist/metro/000456/simulated-cart",
+                method="POST",
+                body={"ready": True, "effective_quantity": 3},
+            )
+            self.assertEqual((status, body), (400, {"error": "invalid_request"}))
+            status, _, body = self._request(
+                base_url,
+                "/api/wishlist/metro/000456/simulated-cart",
+                method="POST",
+            )
+            self.assertEqual((status, body), (409, {"error": "wishlist_item_not_ready"}))
+            status, _, body = self._request(base_url, "/api/simulated-cart")
+            self.assertEqual((status, body), (200, {"items": [expected_item]}))
+            status, _, body = self._request(base_url, "/api/wishlist")
+            self.assertEqual((status, body["items"][0]["product_code"]), (200, "000456"))
+            self.assertFalse(body["items"][0]["readiness"]["ready"])
+            self.assertEqual(monitor.list_monitored_products(), monitor_state_before)
+            self.assertEqual(
+                {code: monitor.price_history(code) for code in history_before},
+                history_before,
+            )
+
+    def test_observation_change_before_cart_transaction_conflicts_without_moving_item(self):
+        monitor = SQLiteMonitorStore(self.database_path)
+        observed_at = datetime(2025, 4, 1, 12, tzinfo=timezone.utc)
+        monitor.ingest_response(
+            "view_favorites",
+            {"favorites": [{"code": "000123", "name": "Apples", "price": "12.00"}]},
+            observed_at=observed_at,
+        )
+        observation = monitor.price_history("000123")[0]
+
+        with self._serve() as (server, base_url):
+            status, _, _ = self._request(
+                base_url,
+                "/api/wishlist",
+                method="PUT",
+                body={
+                    "store": "metro",
+                    "product_code": "000123",
+                    "desired_quantity": 2,
+                    "mode": "when_convenient",
+                    "rules": [{
+                        "method": "target_total",
+                        "threshold_minor": 900,
+                        "currency": "CAD",
+                        "threshold_percent": None,
+                        "enabled": True,
+                    }],
+                },
+            )
+            self.assertEqual(status, 200)
+            status, _, _ = self._request(
+                base_url,
+                "/api/wishlist/metro/000123/offers",
+                method="POST",
+                body={
+                    "observation_id": observation["id"],
+                    "offers": [{
+                        "minimum_quantity": 3,
+                        "offer_total_quantity": 3,
+                        "offer_total_minor": 900,
+                        "single_unit_baseline_minor": 400,
+                        "currency": "CAD",
+                    }],
+                },
+            )
+            self.assertEqual(status, 201)
+            wishlist_before = server.wishlist_store.get_item("metro", "000123")
+            original_move = server.simulated_cart_store.move_item
+
+            def change_observation_before_move(item, *, effective_quantity, **kwargs):
+                monitor.ingest_response(
+                    "view_favorites",
+                    {"favorites": [{"code": "000123", "name": "Apples", "price": "11.00"}]},
+                    observed_at=observed_at + timedelta(days=1),
+                )
+                return original_move(
+                    item, effective_quantity=effective_quantity, **kwargs
+                )
+
+            server.simulated_cart_store.move_item = change_observation_before_move
+            status, _, body = self._request(
+                base_url,
+                "/api/wishlist/metro/000123/simulated-cart",
+                method="POST",
+            )
+
+            self.assertEqual((status, body), (409, {"error": "readiness_changed"}))
+            self.assertEqual(server.simulated_cart_store.list_items(), [])
+            self.assertEqual(server.wishlist_store.get_item("metro", "000123"), wishlist_before)
+            self.assertGreater(monitor.price_history("000123")[-1]["id"], observation["id"])
+
+    def test_offer_batch_change_before_cart_transaction_conflicts_without_moving_item(self):
+        monitor = SQLiteMonitorStore(self.database_path)
+        first_time = datetime(2025, 4, 1, 12, tzinfo=timezone.utc)
+        product = {
+            "code": "000123",
+            "name": "Apples",
+            "size": "500 g",
+            "is_weighted": False,
+        }
+        monitor.ingest_response(
+            "view_favorites",
+            {"favorites": [{**product, "price": "15.00"}]},
+            observed_at=first_time,
+        )
+        monitor.ingest_response(
+            "view_favorites",
+            {"favorites": [{**product, "price": "12.00"}]},
+            observed_at=first_time + timedelta(days=1),
+        )
+        current_observation = monitor.price_history("000123")[-1]
+
+        with self._serve() as (server, base_url):
+            status, _, _ = self._request(
+                base_url,
+                "/api/wishlist",
+                method="PUT",
+                body={
+                    "store": "metro",
+                    "product_code": "000123",
+                    "desired_quantity": 2,
+                    "mode": "when_convenient",
+                    "rules": [
+                        {
+                            "method": "history_drop",
+                            "threshold_minor": 200,
+                            "currency": "CAD",
+                            "threshold_percent": None,
+                            "enabled": True,
+                        },
+                        {
+                            "method": "target_total",
+                            "threshold_minor": 1000,
+                            "currency": "CAD",
+                            "threshold_percent": None,
+                            "enabled": True,
+                        },
+                    ],
+                },
+            )
+            self.assertEqual(status, 200)
+            self.assertEqual(server.wishlist_store.list_offer_batches("metro", "000123"), [])
+            wishlist_before = server.wishlist_store.get_item("metro", "000123")
+            original_move = server.simulated_cart_store.move_item
+
+            def add_current_batch_before_move(item, *, effective_quantity, **kwargs):
+                server.wishlist_store.save_offer_batch(
+                    "metro",
+                    "000123",
+                    current_observation["id"],
+                    [LocalOfferInput(
+                        minimum_quantity=3,
+                        offer_total_quantity=3,
+                        offer_total_minor=900,
+                        single_unit_baseline_minor=400,
+                        currency="CAD",
+                    )],
+                )
+                return original_move(
+                    item, effective_quantity=effective_quantity, **kwargs
+                )
+
+            server.simulated_cart_store.move_item = add_current_batch_before_move
+            status, _, body = self._request(
+                base_url,
+                "/api/wishlist/metro/000123/simulated-cart",
+                method="POST",
+            )
+
+            self.assertEqual((status, body), (409, {"error": "readiness_changed"}))
+            self.assertEqual(server.simulated_cart_store.list_items(), [])
+            self.assertEqual(server.wishlist_store.get_item("metro", "000123"), wishlist_before)
+            self.assertEqual(
+                len(server.wishlist_store.list_offer_batches("metro", "000123")), 1
+            )
+
+    def test_readded_wishlist_item_does_not_overwrite_existing_cart_record(self):
+        with self._serve() as (server, base_url):
+            def save_add_now(desired_quantity):
+                return self._request(
+                    base_url,
+                    "/api/wishlist",
+                    method="PUT",
+                    body={
+                        "store": "metro",
+                        "product_code": "000123",
+                        "desired_quantity": desired_quantity,
+                        "mode": "add_now",
+                        "rules": [],
+                    },
+                )
+
+            status, _, _ = save_add_now(2)
+            self.assertEqual(status, 200)
+            path = "/api/wishlist/metro/000123/simulated-cart"
+            status, _, first_move = self._request(base_url, path, method="POST")
+            self.assertEqual(status, 200)
+            original_cart_item = first_move["item"]
+
+            status, _, _ = save_add_now(3)
+            self.assertEqual(status, 200)
+            active_item = server.wishlist_store.get_item("metro", "000123")
+            status, _, body = self._request(base_url, path, method="POST")
+
+            self.assertEqual((status, body), (409, {
+                "error": "simulated_cart_item_exists",
+            }))
+            self.assertEqual(server.simulated_cart_store.list_items()[0].to_dict(), original_cart_item)
+            self.assertEqual(server.wishlist_store.get_item("metro", "000123"), active_item)
+            self.assertEqual(active_item.desired_quantity, 3)
+
+    def test_equal_matching_offer_quantities_do_not_require_a_choice(self):
+        monitor = SQLiteMonitorStore(self.database_path)
+        observed_at = datetime(2025, 4, 1, 12, tzinfo=timezone.utc)
+        monitor.ingest_response(
+            "view_favorites",
+            {"favorites": [{"code": "000123", "name": "Apples", "price": "12.00"}]},
+            observed_at=observed_at,
+        )
+        observation = monitor.price_history("000123")[0]
+
+        with self._serve() as (_, base_url):
+            status, _, _ = self._request(
+                base_url,
+                "/api/wishlist",
+                method="PUT",
+                body={
+                    "store": "metro",
+                    "product_code": "000123",
+                    "desired_quantity": 2,
+                    "mode": "when_convenient",
+                    "rules": [{
+                        "method": "target_total",
+                        "threshold_minor": 1000,
+                        "currency": "CAD",
+                        "threshold_percent": None,
+                        "enabled": True,
+                    }],
+                },
+            )
+            self.assertEqual(status, 200)
+            status, _, body = self._request(
+                base_url,
+                "/api/wishlist/metro/000123/offers",
+                method="POST",
+                body={
+                    "observation_id": observation["id"],
+                    "offers": [
+                        {
+                            "minimum_quantity": 1,
+                            "offer_total_quantity": 2,
+                            "offer_total_minor": 900,
+                            "single_unit_baseline_minor": 400,
+                            "currency": "CAD",
+                        },
+                        {
+                            "minimum_quantity": 2,
+                            "offer_total_quantity": 2,
+                            "offer_total_minor": 950,
+                            "single_unit_baseline_minor": 400,
+                            "currency": "CAD",
+                        },
+                    ],
+                },
+            )
+            self.assertEqual(status, 201)
+
+            expected_item = {
+                "store": "metro",
+                "product_code": "000123",
+                "desired_quantity": 2,
+                "effective_quantity": 2,
+            }
+            status, _, body = self._request(
+                base_url,
+                "/api/wishlist/metro/000123/simulated-cart",
+                method="POST",
+            )
+            self.assertEqual((status, body), (200, {"item": expected_item}))
+
+    def test_ambiguous_offer_quantities_require_a_valid_choice_without_early_mutation(self):
+        monitor = SQLiteMonitorStore(self.database_path)
+        observed_at = datetime(2025, 4, 1, 12, tzinfo=timezone.utc)
+        monitor.ingest_response(
+            "view_favorites",
+            {"favorites": [{"code": "000123", "name": "Apples", "price": "12.00"}]},
+            observed_at=observed_at,
+        )
+        observation = monitor.price_history("000123")[0]
+        rule = {
+            "method": "target_total",
+            "threshold_minor": 1000,
+            "currency": "CAD",
+            "threshold_percent": None,
+            "enabled": True,
+        }
+
+        with self._serve() as (server, base_url):
+            status, _, _ = self._request(
+                base_url,
+                "/api/wishlist",
+                method="PUT",
+                body={
+                    "store": "metro",
+                    "product_code": "000123",
+                    "desired_quantity": 2,
+                    "mode": "when_convenient",
+                    "rules": [rule],
+                },
+            )
+            self.assertEqual(status, 200)
+            offers = [
+                {
+                    "minimum_quantity": 3,
+                    "offer_total_quantity": 3,
+                    "offer_total_minor": 900,
+                    "single_unit_baseline_minor": 400,
+                    "currency": "CAD",
+                },
+                {
+                    "minimum_quantity": 6,
+                    "offer_total_quantity": 6,
+                    "offer_total_minor": 1000,
+                    "single_unit_baseline_minor": 400,
+                    "currency": "CAD",
+                },
+            ]
+            status, _, body = self._request(
+                base_url,
+                "/api/wishlist/metro/000123/offers",
+                method="POST",
+                body={"observation_id": observation["id"], "offers": offers},
+            )
+            self.assertEqual(status, 201)
+
+            path = "/api/wishlist/metro/000123/simulated-cart"
+            status, _, body = self._request(base_url, path, method="POST")
+            self.assertEqual((status, body), (409, {
+                "error": "quantity_choice_required",
+                "eligible_quantities": [3, 6],
+            }))
+            self.assertEqual(server.wishlist_store.get_item("metro", "000123").desired_quantity, 2)
+            self.assertEqual(server.wishlist_store.list_ready_alerts("metro", "000123"), [])
+            self.assertEqual(server.simulated_cart_store.list_items(), [])
+
+            status, _, body = self._request(
+                base_url, path, method="POST", body={"effective_quantity": 4}
+            )
+            self.assertEqual((status, body), (400, {"error": "invalid_quantity_choice"}))
+            self.assertEqual(server.simulated_cart_store.list_items(), [])
+            self.assertEqual(server.wishlist_store.get_item("metro", "000123").desired_quantity, 2)
+
+            expected_item = {
+                "store": "metro",
+                "product_code": "000123",
+                "desired_quantity": 2,
+                "effective_quantity": 6,
+            }
+            status, _, body = self._request(
+                base_url, path, method="POST", body={"effective_quantity": 6}
+            )
+            self.assertEqual((status, body), (200, {"item": expected_item}))
+            status, _, repeated = self._request(
+                base_url, path, method="POST", body={"effective_quantity": 6}
+            )
+            self.assertEqual((status, repeated), (200, {"item": expected_item}))
+            status, _, cart_body = self._request(base_url, "/api/simulated-cart")
+            self.assertEqual((status, cart_body), (200, {"items": [expected_item]}))
+            self.assertIsNone(server.wishlist_store.get_item("metro", "000123"))
+
+    def test_failed_simulated_cart_write_keeps_the_ready_wishlist_item(self):
+        with self._serve() as (server, base_url):
+            status, _, _ = self._request(
+                base_url,
+                "/api/wishlist",
+                method="PUT",
+                body={
+                    "store": "metro",
+                    "product_code": "000123",
+                    "desired_quantity": 2,
+                    "mode": "add_now",
+                    "rules": [],
+                },
+            )
+            self.assertEqual(status, 200)
+            connection = sqlite3.connect(self.database_path)
+            try:
+                connection.execute(
+                    """CREATE TRIGGER reject_simulated_cart_insert
+                       BEFORE INSERT ON simulated_cart_item
+                       BEGIN SELECT RAISE(ABORT, 'simulated cart write rejected'); END"""
+                )
+            finally:
+                connection.close()
+
+            status, _, body = self._request(
+                base_url,
+                "/api/wishlist/metro/000123/simulated-cart",
+                method="POST",
+            )
+
+            self.assertEqual((status, body), (503, {"error": "database_unavailable"}))
+            self.assertEqual(server.wishlist_store.get_item("metro", "000123").desired_quantity, 2)
+            self.assertEqual(server.simulated_cart_store.list_items(), [])
+
+    def test_add_now_move_is_persistent_idempotent_and_isolated_by_store(self):
+        with self._serve() as (_, base_url):
+            for store, desired_quantity in (("metro", 2), ("duff", 4)):
+                status, _, body = self._request(
+                    base_url,
+                    "/api/wishlist",
+                    method="PUT",
+                    body={
+                        "store": store,
+                        "product_code": "000123",
+                        "desired_quantity": desired_quantity,
+                        "mode": "add_now",
+                        "rules": [],
+                    },
+                )
+                self.assertEqual(status, 200)
+                self.assertEqual(body["item"]["product_code"], "000123")
+
+            expected_cart_item = {
+                "store": "metro",
+                "product_code": "000123",
+                "desired_quantity": 2,
+                "effective_quantity": 2,
+            }
+            status, _, body = self._request(
+                base_url,
+                "/api/wishlist/metro/000123/simulated-cart",
+                method="POST",
+            )
+            self.assertEqual((status, body), (200, {"item": expected_cart_item}))
+            status, _, body = self._request(base_url, "/api/simulated-cart")
+            self.assertEqual((status, body), (200, {"items": [expected_cart_item]}))
+
+            status, _, body = self._request(
+                base_url,
+                "/api/wishlist/metro/000123/simulated-cart",
+                method="POST",
+            )
+            self.assertEqual((status, body), (200, {"item": expected_cart_item}))
+            status, _, body = self._request(base_url, "/api/simulated-cart")
+            self.assertEqual((status, body), (200, {"items": [expected_cart_item]}))
+            status, headers, body = self._request(
+                base_url,
+                "/api/wishlist/metro/000123/simulated-cart",
+                method="OPTIONS",
+                headers={
+                    "Origin": PRODUCT_EXPLORER_ORIGIN,
+                    "Access-Control-Request-Method": "POST",
+                    "Access-Control-Request-Headers": "content-type",
+                },
+            )
+            self.assertEqual((status, body), (204, None))
+            self.assertEqual(headers.get("Access-Control-Allow-Methods"), "POST")
+            status, _, body = self._request(base_url, "/api/wishlist")
+            self.assertEqual(
+                [(item["store"], item["product_code"], item["desired_quantity"])
+                 for item in body["items"]],
+                [("duff", "000123", 4)],
+            )
 
 
 if __name__ == "__main__":

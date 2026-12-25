@@ -103,11 +103,18 @@ class ReadyAlert:
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
+class WishlistReadinessSnapshot:
+    current_observation_id: int | None
+    current_offer_batch_id: int | None
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
 class WishlistEvaluation:
     item: WishlistItem
     ready: bool
     matching_rules: tuple[RuleMatch, ...] = ()
     new_alerts: tuple[ReadyAlert, ...] = ()
+    readiness_snapshot: WishlistReadinessSnapshot | None = None
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -122,6 +129,19 @@ class WishlistItem:
         result = asdict(self)
         result["rules"] = [rule.to_dict() for rule in self.rules]
         return result
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class SimulatedCartItem:
+    """One locally persisted cart item; it is not a retailer cart line."""
+
+    store: str
+    product_code: str
+    desired_quantity: int
+    effective_quantity: int
+
+    def to_dict(self) -> dict[str, object]:
+        return asdict(self)
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

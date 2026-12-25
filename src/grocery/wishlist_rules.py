@@ -9,6 +9,7 @@ from grocery.models import (
     RuleMatch,
     WishlistEvaluation,
     WishlistItem,
+    WishlistReadinessSnapshot,
     WishlistRule,
 )
 from grocery.storage import SQLiteMonitorStore
@@ -22,7 +23,16 @@ class WishlistRuleService:
         self.store = store
         self.monitor = SQLiteMonitorStore(store.database_path)
 
-    def evaluate_item(self, store: str, product_code: str) -> WishlistEvaluation:
+    def evaluate_item(
+        self,
+        store: str,
+        product_code: str,
+        *,
+        persist_alerts: bool = True,
+    ) -> WishlistEvaluation:
+        """Re-evaluate current readiness, optionally without persisting alerts."""
+        if type(persist_alerts) is not bool:
+            raise ValueError("persist_alerts must be a boolean")
         item = self.store.get_item(store, product_code)
         if item is None:
             raise ValueError("wishlist item does not exist")
@@ -42,6 +52,12 @@ class WishlistRuleService:
         current_batch = next(
             (batch for batch in batches if batch.observation_id == current["id"]),
             None,
+        )
+        readiness_snapshot = WishlistReadinessSnapshot(
+            current_observation_id=current["id"],
+            current_offer_batch_id=(
+                None if current_batch is None else current_batch.batch_id
+            ),
         )
         matches: list[RuleMatch] = []
         for position, rule in enumerate(item.rules):
@@ -145,12 +161,17 @@ class WishlistRuleService:
             )
             for match in matches
         ]
-        new_alerts = self.store.record_ready_alerts(candidates) if candidates else []
+        new_alerts = (
+            self.store.record_ready_alerts(candidates)
+            if candidates and persist_alerts
+            else []
+        )
         return WishlistEvaluation(
             item=item,
             ready=bool(matches),
             matching_rules=tuple(matches),
             new_alerts=tuple(new_alerts),
+            readiness_snapshot=readiness_snapshot,
         )
 
     def evaluate_all(self) -> list[WishlistEvaluation]:

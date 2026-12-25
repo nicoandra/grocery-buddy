@@ -524,6 +524,42 @@ class WishlistRuleServiceTests(unittest.TestCase):
         reopened_service = WishlistRuleService(SQLiteWishlistStore(self.database_path))
         self.assertEqual(len(reopened_service.list_alerts("metro", "00123")), 1)
 
+    def test_readiness_can_be_rechecked_without_persisting_alerts(self):
+        observed_at = datetime(2025, 4, 1, 12, tzinfo=timezone.utc)
+        monitor = SQLiteMonitorStore(self.database_path)
+        monitor.ingest_response(
+            "view_favorites",
+            {"favorites": [{"code": "000123", "name": "Apples", "price": "12.00"}]},
+            observed_at=observed_at,
+        )
+        observation = monitor.price_history("000123")[0]
+        rule = WishlistRule(method="target_total", threshold_minor=900, currency="CAD")
+        self.store.add_or_update_item(
+            "metro", "000123", 2, mode="when_convenient", rules=(rule,)
+        )
+        self.store.save_offer_batch(
+            "metro",
+            "000123",
+            observation["id"],
+            [LocalOfferInput(
+                minimum_quantity=3,
+                offer_total_quantity=3,
+                offer_total_minor=900,
+                single_unit_baseline_minor=400,
+                currency="CAD",
+            )],
+            recorded_at=observed_at + timedelta(minutes=1),
+        )
+
+        result = WishlistRuleService(self.store).evaluate_item(
+            "metro", "000123", persist_alerts=False
+        )
+
+        self.assertTrue(result.ready)
+        self.assertEqual(len(result.matching_rules), 1)
+        self.assertEqual(result.new_alerts, ())
+        self.assertEqual(self.store.list_ready_alerts("metro", "000123"), [])
+
 
 if __name__ == "__main__":
     unittest.main()
