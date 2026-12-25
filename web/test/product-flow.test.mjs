@@ -1,0 +1,517 @@
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { stripTypeScriptTypes } from "node:module";
+import { fileURLToPath } from "node:url";
+import test from "node:test";
+
+const indexPath = new URL("../index.html", import.meta.url);
+const mainPath = new URL("../src/main.ts", import.meta.url);
+const explorerPath = new URL("../src/explorer.ts", import.meta.url);
+const indexHtml = await readFile(indexPath, "utf8");
+const mainSource = stripTypeScriptTypes(await readFile(mainPath, "utf8"), { mode: "strip" })
+  .replace('from "./explorer.js"', `from "${explorerPath.href}"`);
+let mountNumber = 0;
+
+class FakeElement {
+  constructor(tagName = "div", attributes = {}) {
+    this.tagName = tagName.toUpperCase();
+    this.attributes = new Map(Object.entries(attributes));
+    this.children = [];
+    this.listeners = new Map();
+    this._text = "";
+    this.className = this.attributes.get("class") ?? "";
+    this.hidden = this.attributes.has("hidden");
+    this.disabled = this.attributes.has("disabled");
+    this.checked = this.attributes.has("checked");
+    this.value = this.attributes.get("value") ?? "";
+    this.dataset = {};
+    this.classList = {
+      toggle: name => {
+        const classes = new Set(this.className.split(/\s+/).filter(Boolean));
+        const enabled = !classes.has(name);
+        if (enabled) classes.add(name);
+        else classes.delete(name);
+        this.className = [...classes].join(" ");
+        return enabled;
+      },
+      add: name => {
+        const classes = new Set(this.className.split(/\s+/).filter(Boolean));
+        classes.add(name);
+        this.className = [...classes].join(" ");
+      },
+      contains: name => this.className.split(/\s+/).includes(name),
+    };
+  }
+
+  set textContent(value) {
+    this._text = String(value ?? "");
+    this.children = [];
+  }
+
+  get textContent() {
+    return this._text + this.children.map(child => child.textContent ?? "").join("");
+  }
+
+  setAttribute(name, value) {
+    this.attributes.set(name, String(value));
+  }
+
+  getAttribute(name) {
+    return this.attributes.get(name) ?? null;
+  }
+
+  append(...nodes) {
+    this.children.push(...nodes);
+  }
+
+  replaceChildren(...nodes) {
+    this._text = "";
+    this.children = [...nodes];
+  }
+
+  addEventListener(type, listener) {
+    const listeners = this.listeners.get(type) ?? [];
+    listeners.push(listener);
+    this.listeners.set(type, listeners);
+  }
+
+  dispatch(type) {
+    for (const listener of this.listeners.get(type) ?? []) listener({ target: this, currentTarget: this });
+  }
+
+  click() {
+    if (!this.disabled) this.dispatch("click");
+  }
+
+  querySelector() {
+    return null;
+  }
+}
+
+function makeDocument() {
+  const elements = new Map();
+  for (const match of indexHtml.matchAll(/<([a-z][\w-]*)\b([^>]*)>/gi)) {
+    const [, tagName, rawAttributes] = match;
+    const id = /\bid="([^"]+)"/.exec(rawAttributes)?.[1];
+    if (!id) continue;
+    const attributes = {};
+    for (const attribute of rawAttributes.matchAll(/([\w-]+)(?:="([^"]*)")?/g)) {
+      attributes[attribute[1]] = attribute[2] ?? "";
+    }
+    elements.set(id, new FakeElement(tagName, attributes));
+  }
+  return {
+    getElementById: id => elements.get(id) ?? null,
+    createElement: tagName => new FakeElement(tagName),
+    createElementNS: (_namespace, tagName) => new FakeElement(tagName),
+  };
+}
+
+function clone(value) {
+  return JSON.parse(JSON.stringify(value));
+}
+
+function jsonResponse(body, status = 200) {
+  return {
+    ok: status >= 200 && status < 300,
+    status,
+    async json() { return clone(body); },
+  };
+}
+
+function createApis({
+  failNextWishlistWrite = false,
+  failWishlistRefreshAfterPut = false,
+  failWishlistRefreshAfterOffer = false,
+} = {}) {
+  const calls = [];
+  const productCode = "000123";
+  let latestObservationId = 71;
+  let latestObservedAt = "2025-04-01T12:00:00Z";
+  let item = null;
+  let nextBatchId = 1;
+  let shouldFailWrite = failNextWishlistWrite;
+  let shouldFailRefreshAfterPut = failWishlistRefreshAfterPut;
+  let shouldFailRefreshAfterOffer = failWishlistRefreshAfterOffer;
+  let shouldFailNextWishlistListRead = false;
+  const defaults = new Map();
+  const batches = [];
+  const product = () => ({
+    product_code: productCode,
+    name: "Organic Gala apples",
+    sources: ["favorites"],
+    first_seen_at: "2025-03-01T12:00:00Z",
+    last_seen_at: latestObservedAt,
+    latest_price: {
+      current_price_minor: 479,
+      regular_price_minor: null,
+      currency: "CAD",
+      on_sale: null,
+      source: "favorites",
+      observed_at: latestObservedAt,
+    },
+  });
+  const history = () => [{
+    current_price_minor: 479,
+    regular_price_minor: null,
+    currency: "CAD",
+    on_sale: null,
+    source: "favorites",
+    observed_at: latestObservedAt,
+  }];
+  const identityKey = (store, code) => `${store}\u0000${code}`;
+  const currentItem = () => {
+    if (!item) return null;
+    const currentBatch = batches.find(batch => batch.observation_id === latestObservationId);
+    const matchingRules = [];
+    if (item.mode === "when_convenient" && currentBatch) {
+      const offer = currentBatch.offers[0];
+      for (const rule of item.rules) {
+        if (!rule.enabled) continue;
+        const saving = offer.single_unit_baseline_minor * offer.intended_quantity - offer.offer_total_minor;
+        const matches = rule.method === "target_total"
+          ? rule.currency === offer.currency && offer.offer_total_minor <= rule.threshold_minor
+          : rule.method === "savings"
+            ? rule.threshold_percent !== null
+              && saving * 100 >= Number(rule.threshold_percent) * offer.single_unit_baseline_minor * offer.intended_quantity
+            : false;
+        if (matches) {
+          matchingRules.push({
+            rule,
+            rule_key: `${rule.method}-test-key`,
+            observation_id: latestObservationId,
+            observed_at: latestObservedAt,
+            details: {
+              method: rule.method,
+              observation_id: latestObservationId,
+              intended_quantity: offer.intended_quantity,
+              offer_total_minor: offer.offer_total_minor,
+              currency: offer.currency,
+            },
+          });
+        }
+      }
+    }
+    return {
+      ...clone(item),
+      current_observation_id: latestObservationId,
+      current_offer_batch_id: currentBatch?.batch_id ?? null,
+      offer_batches: batches.map(batch => ({
+        ...clone(batch),
+        is_current: batch.observation_id === latestObservationId,
+      })),
+      readiness: {
+        ready: item.mode === "add_now" || matchingRules.length > 0,
+        matching_rules: matchingRules,
+        new_alerts: [],
+      },
+    };
+  };
+
+  async function fetchLocal(input, init = {}) {
+    const url = new URL(String(input));
+    const method = (init.method ?? "GET").toUpperCase();
+    const body = typeof init.body === "string" ? JSON.parse(init.body) : null;
+    calls.push({ origin: url.origin, pathname: url.pathname, method, body });
+
+    if (url.origin === "http://127.0.0.1:8765") {
+      if (method !== "GET") return jsonResponse({ error: "method_not_allowed" }, 405);
+      if (url.pathname === "/api/products") return jsonResponse({ products: [product()] });
+      if (url.pathname === `/api/products/${productCode}/history`) {
+        return jsonResponse({ product_code: productCode, history: history() });
+      }
+      return jsonResponse({ error: "not_found" }, 404);
+    }
+    if (url.origin !== "http://127.0.0.1:8766") {
+      throw new Error(`Unexpected external request to ${url.origin}`);
+    }
+
+    const path = url.pathname.split("/").map(segment => decodeURIComponent(segment));
+    if (method === "GET" && url.pathname === "/api/wishlist") {
+      if (shouldFailNextWishlistListRead) {
+        shouldFailNextWishlistListRead = false;
+        return jsonResponse({ error: "database_unavailable" }, 503);
+      }
+      return jsonResponse({ items: currentItem() ? [currentItem()] : [] });
+    }
+    if (method === "GET" && path.length === 6 && path[1] === "api" && path[2] === "wishlist" && path[5] === "rules") {
+      return jsonResponse({ rules: clone(defaults.get(identityKey(path[3], path[4])) ?? null) });
+    }
+    if (method === "PUT" && url.pathname === "/api/wishlist") {
+      if (shouldFailWrite) {
+        shouldFailWrite = false;
+        return jsonResponse({ error: "database_unavailable" }, 503);
+      }
+      item = clone(body);
+      if (item.mode === "when_convenient") defaults.set(identityKey(item.store, item.product_code), clone(item.rules));
+      if (shouldFailRefreshAfterPut) {
+        shouldFailRefreshAfterPut = false;
+        shouldFailNextWishlistListRead = true;
+      }
+      return jsonResponse({ item });
+    }
+    if (method === "DELETE" && path.length === 5 && path[1] === "api" && path[2] === "wishlist") {
+      const [store, code] = [path[3], path[4]];
+      if (!item || item.store !== store || item.product_code !== code) {
+        return jsonResponse({ error: "wishlist_item_not_found" }, 404);
+      }
+      item = null;
+      return jsonResponse({ removed: true });
+    }
+    if (method === "POST" && path.length === 6 && path[1] === "api" && path[2] === "wishlist" && path[5] === "offers") {
+      const batch = {
+        batch_id: nextBatchId++,
+        store: path[3],
+        product_code: path[4],
+        observation_id: body.observation_id,
+        recorded_at: "2025-04-01T12:05:00Z",
+        offers: body.offers.map((offer, position) => ({
+          position,
+          intended_quantity: offer.minimum_quantity * Math.ceil(item.desired_quantity / offer.minimum_quantity),
+          ...offer,
+        })),
+      };
+      batches.push(batch);
+      if (shouldFailRefreshAfterOffer) {
+        shouldFailRefreshAfterOffer = false;
+        shouldFailNextWishlistListRead = true;
+      }
+      return jsonResponse({ batch: { batch_id: batch.batch_id, observation_id: batch.observation_id } }, 201);
+    }
+    return jsonResponse({ error: "not_found" }, 404);
+  }
+
+  return {
+    calls,
+    fetch: fetchLocal,
+    currentItem: () => clone(item),
+    offerBatches: () => clone(batches),
+    setLatestObservation(id, observedAt) {
+      latestObservationId = id;
+      latestObservedAt = observedAt;
+    },
+  };
+}
+
+async function settle() {
+  for (let index = 0; index < 12; index++) await Promise.resolve();
+  await new Promise(resolve => setImmediate(resolve));
+}
+
+async function mount(options) {
+  const document = makeDocument();
+  const apis = createApis(options);
+  globalThis.document = document;
+  globalThis.fetch = apis.fetch;
+  const source = `${mainSource}\n//# sourceURL=product-flow-${++mountNumber}.mjs`;
+  await import(`data:text/javascript;base64,${Buffer.from(source).toString("base64")}`);
+  await settle();
+  return { document, apis };
+}
+
+function element(document, id) {
+  const result = document.getElementById(id);
+  assert.ok(result, `expected Product Explorer element #${id}`);
+  return result;
+}
+
+function setValue(document, id, value) {
+  const control = element(document, id);
+  control.value = String(value);
+  control.dispatch("input");
+  return control;
+}
+
+function setChecked(document, id, checked) {
+  const control = element(document, id);
+  control.checked = checked;
+  control.dispatch("change");
+  return control;
+}
+
+function click(document, id) {
+  element(document, id).click();
+}
+
+function fillRuleDefaults(document, { target = "17.00", savings = "15", historyDrop = "8" } = {}) {
+  setChecked(document, "rule-target-total-enabled", true);
+  setValue(document, "rule-target-total-threshold", target);
+  setValue(document, "rule-target-total-currency", "CAD");
+  setChecked(document, "rule-savings-enabled", true);
+  setValue(document, "rule-savings-threshold", savings);
+  setChecked(document, "rule-history-drop-enabled", true);
+  setValue(document, "rule-history-drop-threshold", historyDrop);
+}
+
+function selectMode(document, mode) {
+  setChecked(document, "wishlist-mode-add-now", mode === "add_now");
+  setChecked(document, "wishlist-mode-convenient", mode === "when_convenient");
+}
+
+test("Product Explorer explicitly adds, edits, removes, and restores exact-identity rule defaults", async () => {
+  const { document, apis } = await mount();
+  const panel = document.getElementById("wishlist-panel");
+  assert.ok(panel, "Product Explorer renders the local wishlist panel");
+
+  click(document, "wishlist-add");
+  setValue(document, "desired-quantity", 3);
+  selectMode(document, "when_convenient");
+  fillRuleDefaults(document, { target: "16.50", savings: "14", historyDrop: "9" });
+  setChecked(document, "rule-history-drop-enabled", false);
+  click(document, "wishlist-save");
+  await settle();
+
+  assert.equal(apis.currentItem().store, "metro");
+  assert.equal(apis.currentItem().product_code, "000123");
+  assert.equal(apis.currentItem().desired_quantity, 3);
+  assert.equal(apis.currentItem().mode, "when_convenient");
+  assert.equal(apis.currentItem().rules.length, 3);
+  assert.deepEqual(apis.currentItem().rules.map(rule => rule.enabled), [true, true, false]);
+  assert.match(element(document, "wishlist-readiness").textContent, /Waiting/);
+
+  click(document, "wishlist-edit");
+  setValue(document, "desired-quantity", 5);
+  selectMode(document, "add_now");
+  click(document, "wishlist-save");
+  await settle();
+  assert.equal(apis.currentItem().desired_quantity, 5);
+  assert.equal(apis.currentItem().mode, "add_now");
+  assert.match(element(document, "wishlist-readiness").textContent, /Ready/);
+
+  click(document, "wishlist-remove");
+  await settle();
+  assert.equal(apis.currentItem(), null);
+  click(document, "wishlist-add");
+  await settle();
+  assert.equal(element(document, "rule-target-total-threshold").value, "16.50");
+  assert.equal(element(document, "rule-savings-threshold").value, "14");
+  assert.equal(element(document, "rule-history-drop-threshold").value, "9");
+  assert.ok(apis.calls.some(call => call.pathname === "/api/wishlist/metro/000123/rules" && call.method === "GET"));
+
+  selectMode(document, "when_convenient");
+  click(document, "wishlist-save");
+  await settle();
+  assert.equal(apis.currentItem().rules[0].threshold_minor, 1650);
+  assert.equal(apis.currentItem().rules[1].threshold_percent, "14");
+  assert.equal(apis.currentItem().rules[2].threshold_percent, "9");
+  assert.equal(apis.currentItem().rules[2].enabled, false);
+});
+
+test("Product Explorer distinguishes add-now from conditional readiness and current from historical offers", async () => {
+  const { document, apis } = await mount();
+  const panel = document.getElementById("wishlist-panel");
+  assert.ok(panel, "Product Explorer renders the local wishlist panel");
+
+  click(document, "wishlist-add");
+  setValue(document, "desired-quantity", 3);
+  selectMode(document, "add_now");
+  fillRuleDefaults(document);
+  click(document, "wishlist-save");
+  await settle();
+  assert.match(element(document, "wishlist-readiness").textContent, /Ready/);
+  assert.match(element(document, "wishlist-summary").textContent, /Add now/);
+
+  click(document, "wishlist-edit");
+  selectMode(document, "when_convenient");
+  setChecked(document, "rule-target-total-enabled", false);
+  setChecked(document, "rule-savings-enabled", true);
+  setChecked(document, "rule-history-drop-enabled", false);
+  click(document, "wishlist-save");
+  await settle();
+  assert.match(element(document, "wishlist-readiness").textContent, /Waiting/);
+
+  setValue(document, "offer-minimum-quantity", 2);
+  setValue(document, "offer-total", "16.00");
+  setValue(document, "offer-baseline", "4.79");
+  setValue(document, "offer-currency", "CAD");
+  assert.match(element(document, "offer-intended-preview").textContent, /intended quantity: 4/);
+  assert.match(element(document, "offer-intended-preview").textContent, /19\.16/);
+  click(document, "offer-save");
+  await settle();
+
+  const offerWrite = apis.calls.find(call => call.method === "POST" && call.pathname.endsWith("/offers"));
+  assert.ok(offerWrite);
+  assert.equal(offerWrite.body.observation_id, 71);
+  assert.equal(offerWrite.body.offers[0].minimum_quantity, 2);
+  assert.equal(offerWrite.body.offers[0].offer_total_quantity, 4);
+  assert.match(element(document, "wishlist-readiness").textContent, /Ready/);
+  assert.match(element(document, "wishlist-alert").textContent, /Savings/);
+  assert.match(element(document, "wishlist-alert").textContent, /71/);
+  assert.match(element(document, "offer-current-evidence").textContent, /Current evidence/);
+
+  apis.setLatestObservation(72, "2025-04-02T12:00:00Z");
+  element(document, "product-list").children[0].children[0].click();
+  await settle();
+  assert.match(element(document, "offer-history").textContent, /Historical/);
+  assert.match(element(document, "offer-current-evidence").textContent, /No current offer evidence/);
+  assert.match(element(document, "wishlist-readiness").textContent, /Waiting/);
+});
+
+test("confirmed wishlist PUT with a failed list refresh keeps membership and marks readiness for refresh", async () => {
+  const { document, apis } = await mount({ failWishlistRefreshAfterPut: true });
+  click(document, "wishlist-add");
+  setValue(document, "desired-quantity", 3);
+  selectMode(document, "when_convenient");
+  fillRuleDefaults(document);
+  click(document, "wishlist-save");
+  await settle();
+
+  const writeIndex = apis.calls.findIndex(call => call.method === "PUT" && call.pathname === "/api/wishlist");
+  assert.ok(writeIndex >= 0);
+  assert.deepEqual(apis.currentItem(), apis.calls[writeIndex].body);
+  assert.ok(apis.calls.some((call, index) => index > writeIndex && call.method === "GET" && call.pathname === "/api/wishlist"));
+  assert.match(element(document, "wishlist-membership").textContent, /Saved locally.*3/);
+  assert.match(element(document, "wishlist-readiness").textContent, /refresh/i);
+  assert.doesNotMatch(element(document, "wishlist-readiness").textContent, /^(Ready|Waiting)/);
+  assert.match(element(document, "wishlist-write-error").textContent, /confirmed|saved/i);
+  assert.doesNotMatch(element(document, "wishlist-write-error").textContent, /Wishlist save failed/i);
+});
+
+test("confirmed offer POST with a failed list refresh discourages duplicate submission", async () => {
+  const { document, apis } = await mount({ failWishlistRefreshAfterOffer: true });
+  click(document, "wishlist-add");
+  setValue(document, "desired-quantity", 3);
+  selectMode(document, "when_convenient");
+  fillRuleDefaults(document);
+  click(document, "wishlist-save");
+  await settle();
+
+  setValue(document, "offer-minimum-quantity", 2);
+  setValue(document, "offer-total", "16.00");
+  setValue(document, "offer-baseline", "4.79");
+  setValue(document, "offer-currency", "CAD");
+  click(document, "offer-save");
+  await settle();
+
+  assert.equal(apis.offerBatches().length, 1);
+  const postIndex = apis.calls.findIndex(call => call.method === "POST" && call.pathname.endsWith("/offers"));
+  assert.ok(postIndex >= 0);
+  assert.ok(apis.calls.some((call, index) => index > postIndex && call.method === "GET" && call.pathname === "/api/wishlist"));
+  assert.match(element(document, "offer-current-evidence").textContent, /batch #1.*observation #71/i);
+  assert.match(element(document, "offer-current-evidence").textContent, /refresh/i);
+  assert.match(element(document, "wishlist-readiness").textContent, /refresh/i);
+  assert.doesNotMatch(element(document, "wishlist-readiness").textContent, /^(Ready|Waiting)/);
+  assert.equal(element(document, "offer-entry-form").hidden, true);
+  assert.doesNotMatch(element(document, "offer-write-error").textContent, /Local offer save failed/i);
+  assert.equal(apis.calls.filter(call => call.method === "POST" && call.pathname.endsWith("/offers")).length, 1);
+});
+
+test("rejected wishlist writes show feedback without optimistic state or non-local calls", async () => {
+  const { document, apis } = await mount({ failNextWishlistWrite: true });
+  const panel = document.getElementById("wishlist-panel");
+  assert.ok(panel, "Product Explorer renders the local wishlist panel");
+
+  click(document, "wishlist-add");
+  setValue(document, "desired-quantity", 4);
+  selectMode(document, "when_convenient");
+  fillRuleDefaults(document);
+  click(document, "wishlist-save");
+  await settle();
+
+  assert.equal(apis.currentItem(), null);
+  assert.match(element(document, "wishlist-write-error").textContent, /503|unavailable|failed/i);
+  assert.doesNotMatch(element(document, "wishlist-membership").textContent, /Saved locally/);
+  assert.ok(apis.calls.every(call => ["http://127.0.0.1:8765", "http://127.0.0.1:8766"].includes(call.origin)));
+  assert.ok(apis.calls.filter(call => call.origin === "http://127.0.0.1:8765").every(call => call.method === "GET"));
+  assert.deepEqual(apis.calls.filter(call => call.origin === "http://127.0.0.1:8765").map(call => call.method), ["GET", "GET"]);
+});

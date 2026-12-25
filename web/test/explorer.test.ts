@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import * as explorer from "../src/explorer.ts";
 import { buildChartSegments, formatListingPrice } from "../src/explorer.ts";
+import "./product-flow.test.mjs";
 
 function observation(observedAt: string, currentPriceMinor: number | null) {
   return {

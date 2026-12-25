@@ -59,8 +59,7 @@
           <span>Price desk</span><span class="breadcrumb-separator" aria-hidden="true">/</span><span class="breadcrumb-tail">Product explorer</span>
         </p>
         <div class="topbar-actions">
-          <p class="source-status" id="source-status" role="status" aria-live="polite">Connecting to the local read-only API…</p>
-          <button class="cart-button" type="button" disabled aria-label="Cart, coming later">Cart <span class="future-label">Coming later</span></button>
+          <p class="source-status" id="source-status" role="status" aria-live="polite">Connecting to local APIs…</p>
         </div>
       </header>
 
@@ -104,7 +103,6 @@
                 <h2 id="selected-title">Choose a product</h2>
                 <p id="selected-code" class="detail-format">Select a product from the list to load its history.</p>
               </div>
-              <button class="add-button" type="button" disabled aria-label="Add to cart, coming later">Add to cart <span>Coming later</span></button>
             </div>
 
             <div class="price-summary" aria-live="polite">
@@ -144,6 +142,82 @@
               </div>
             </section>
             <p class="detail-note">Each point is a captured storefront listing for the selected product, not a purchase or checkout record. No unit-price comparisons are made.</p>
+
+            <section class="wishlist-section" id="wishlist-panel" aria-labelledby="wishlist-title">
+              <div class="wishlist-heading">
+                <div>
+                  <p class="wishlist-kicker">Local wishlist · independent from monitor favorites</p>
+                  <h3 id="wishlist-title">Readiness and saved intent</h3>
+                </div>
+                <span class="readiness-waiting" id="wishlist-readiness" role="status">Loading wishlist…</span>
+              </div>
+              <p class="readiness-copy" id="wishlist-summary">Wishlist membership is local. Monitor favorites remain read-only and continue to control crawling/indexing.</p>
+              <dl class="identity-grid">
+                <div><dt>Store key</dt><dd><code id="wishlist-store-key">metro</code> · Metro monitor API</dd></div>
+                <div><dt>Product code</dt><dd><code id="wishlist-product-code">—</code> · preserved as a string</dd></div>
+                <div><dt>Monitor favorite</dt><dd id="monitor-favorite">Read-only monitor membership</dd></div>
+                <div><dt>Wishlist membership</dt><dd id="wishlist-membership">Not saved</dd></div>
+              </dl>
+              <p class="independence-note">Wishlist add, edit, and remove actions never change monitor source membership. “Add now” is immediately ready; “Add when convenient” waits until any enabled rule matches.</p>
+              <p class="wishlist-api-status" id="wishlist-api-status" role="status" aria-live="polite">Connecting to the local wishlist API…</p>
+              <p class="wishlist-write-error" id="wishlist-write-error" role="alert" hidden></p>
+
+              <div class="wishlist-actions-row">
+                <button class="wishlist-save-button" id="wishlist-add" type="button" hidden>Add to wishlist</button>
+                <button class="wishlist-edit-link" id="wishlist-edit" type="button" hidden>Edit wishlist item</button>
+                <button class="wishlist-remove-button" id="wishlist-remove" type="button" hidden>Remove from wishlist</button>
+              </div>
+
+              <form class="wishlist-form" id="wishlist-form" aria-label="Local wishlist settings" hidden>
+                <div class="wishlist-editor-grid">
+                  <fieldset>
+                    <legend>Saved intent</legend>
+                    <label class="field-label" for="desired-quantity">Desired quantity</label>
+                    <input id="desired-quantity" name="desired_quantity" type="number" min="1" step="1" value="1">
+                    <span class="quantity-unit" id="quantity-unit">Saved quantity remains separate from offer quantity.</span>
+                    <fieldset class="mode-options">
+                      <legend>Mode</legend>
+                      <label class="mode-choice"><input id="wishlist-mode-add-now" type="radio" name="wishlist-mode" value="add_now"><span>Add now<small>Ready immediately.</small></span></label>
+                      <label class="mode-choice"><input id="wishlist-mode-convenient" type="radio" name="wishlist-mode" value="when_convenient" checked><span>Add when convenient<small>Ready after any enabled rule matches.</small></span></label>
+                    </fieldset>
+                  </fieldset>
+                  <fieldset class="rule-list">
+                    <legend>Enabled rules · evaluated in parallel</legend>
+                    <p class="rule-intro">All three rule types are independent. Any one enabled match makes a conditional item ready.</p>
+                    <label class="rule-option"><input id="rule-target-total-enabled" type="checkbox" checked><span><span class="rule-name">Target offer total</span><span class="rule-detail">Offer total at or below this amount for the derived intended quantity.</span></span><span class="rule-input"><input id="rule-target-total-threshold" type="number" min="0" step="0.01" value="17.00" aria-label="Target offer total threshold"></span></label>
+                    <label class="currency-choice"><span class="field-label" for="rule-target-total-currency">Target-total currency</span><input id="rule-target-total-currency" type="text" value="CAD" maxlength="3" autocomplete="off"></label>
+                    <label class="rule-option"><input id="rule-savings-enabled" type="checkbox" checked><span><span class="rule-name">Savings</span><span class="rule-detail">Savings percentage at or above the single-unit baseline total.</span></span><span class="rule-input"><input id="rule-savings-threshold" type="number" min="0" step="0.1" value="15" aria-label="Savings threshold percent"></span></label>
+                    <label class="rule-option"><input id="rule-history-drop-enabled" type="checkbox" checked><span><span class="rule-name">90-day history drop</span><span class="rule-detail">Drop from an eligible same-package monitor observation.</span></span><span class="rule-input"><input id="rule-history-drop-threshold" type="number" min="0" step="0.1" value="8" aria-label="History-drop threshold percent"></span></label>
+                  </fieldset>
+                </div>
+                <div class="wishlist-actions-row">
+                  <button class="wishlist-save-button" id="wishlist-save" type="button">Save wishlist changes</button>
+                  <button class="wishlist-remove-button" id="wishlist-cancel" type="button">Cancel</button>
+                </div>
+              </form>
+
+              <p class="local-ready-alert" id="wishlist-alert" role="status" aria-live="polite" hidden></p>
+              <ul class="rule-match-details" id="wishlist-rule-evidence" aria-label="Matching rule and observation evidence"></ul>
+
+              <section class="offer-evidence" aria-labelledby="offer-entry-title">
+                <h4 id="offer-entry-title">Local offer entry · newest observation</h4>
+                <p class="offer-evidence-intro">Enter offer details for this exact Metro monitor observation. Offers are stored separately from monitor history and do not contact Metro.</p>
+                <form id="offer-entry-form" aria-label="Add local offer details" hidden>
+                  <div class="offer-entry-grid">
+                    <div><label class="field-label" for="offer-minimum-quantity">Minimum quantity</label><input id="offer-minimum-quantity" type="number" min="1" step="1" value="1"><span class="quantity-unit">Units required by the offer</span></div>
+                    <div><label class="field-label" for="offer-total">Offer total</label><input id="offer-total" type="number" min="0" step="0.01" value="0.00"><span class="quantity-unit">For the derived intended quantity</span></div>
+                    <div><label class="field-label" for="offer-baseline">Single-unit baseline</label><input id="offer-baseline" type="number" min="0" step="0.01" value="0.00"><span class="quantity-unit">Per product unit</span></div>
+                    <div><label class="field-label" for="offer-currency">Currency</label><input id="offer-currency" type="text" maxlength="3" value="CAD" autocomplete="off"></div>
+                  </div>
+                  <div class="intended-preview" id="offer-intended-preview" role="status" aria-live="polite">Before save · intended quantity: —</div>
+                  <p class="wishlist-write-error" id="offer-write-error" role="alert" hidden></p>
+                  <div class="offer-save-row"><button class="offer-save-button" id="offer-save" type="button">Save local offer batch</button></div>
+                </form>
+                <div class="offer-current" id="offer-current-evidence">No current offer evidence for the newest observation.</div>
+                <div id="offer-history" aria-label="Historical offer batches"></div>
+                <p class="offer-footnote">Only the batch linked to the newest observation for this exact store/product can support target-total or savings readiness. Older batches remain historical.</p>
+              </section>
+            </section>
           </section>
         </div>
       </div>

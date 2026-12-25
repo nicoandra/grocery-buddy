@@ -143,6 +143,22 @@ class _WishlistAPIHandler(BaseHTTPRequestHandler):
             if (
                 len(segments) == 5
                 and segments[:2] == ("api", "wishlist")
+                and segments[4] == "rules"
+            ):
+                store, product_code = segments[2:4]
+                if self.command != "GET":
+                    self._method_not_allowed("GET, OPTIONS")
+                    return
+                self._ensure_no_body()
+                rules = self.server.wishlist_store.latest_rule_set(store, product_code)
+                self._send_json(200, {
+                    "rules": None if rules is None else [rule.to_dict() for rule in rules],
+                })
+                return
+
+            if (
+                len(segments) == 5
+                and segments[:2] == ("api", "wishlist")
                 and segments[4] == "offers"
             ):
                 store, product_code = segments[2:4]
@@ -206,6 +222,12 @@ class _WishlistAPIHandler(BaseHTTPRequestHandler):
             return {"GET"}
         if len(segments) == 4 and segments[:2] == ("api", "wishlist"):
             return {"DELETE"}
+        if (
+            len(segments) == 5
+            and segments[:2] == ("api", "wishlist")
+            and segments[4] == "rules"
+        ):
+            return {"GET"}
         if (
             len(segments) == 5
             and segments[:2] == ("api", "wishlist")

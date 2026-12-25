@@ -97,6 +97,102 @@ class WishlistAPITests(unittest.TestCase):
         finally:
             server.server_close()
 
+    def test_latest_rule_defaults_are_readable_after_removal_for_exact_identity(self):
+        rules_by_store = {
+            "metro": [{
+                "method": "target_total",
+                "threshold_minor": 1700,
+                "currency": "CAD",
+                "threshold_percent": None,
+                "enabled": True,
+            }],
+            "duff": [{
+                "method": "target_total",
+                "threshold_minor": 3200,
+                "currency": "CAD",
+                "threshold_percent": None,
+                "enabled": True,
+            }],
+        }
+        with self._serve() as (_, base_url):
+            for store, rules in rules_by_store.items():
+                status, _, _ = self._request(
+                    base_url,
+                    "/api/wishlist",
+                    method="PUT",
+                    body={
+                        "store": store,
+                        "product_code": "000123",
+                        "desired_quantity": 3,
+                        "mode": "when_convenient",
+                        "rules": rules,
+                    },
+                )
+                self.assertEqual(status, 200)
+                status, _, body = self._request(
+                    base_url,
+                    f"/api/wishlist/{store}/000123",
+                    method="DELETE",
+                )
+                self.assertEqual((status, body), (200, {"removed": True}))
+
+            for store, rules in rules_by_store.items():
+                status, _, body = self._request(
+                    base_url,
+                    f"/api/wishlist/{store}/000123/rules",
+                    headers={"Origin": PRODUCT_EXPLORER_ORIGIN},
+                )
+                self.assertEqual((status, body), (200, {"rules": rules}))
+
+            status, _, _ = self._request(
+                base_url,
+                "/api/wishlist",
+                method="PUT",
+                body={
+                    "store": "duff",
+                    "product_code": "000124",
+                    "desired_quantity": 1,
+                    "mode": "when_convenient",
+                    "rules": [],
+                },
+            )
+            self.assertEqual(status, 200)
+            status, _, body = self._request(
+                base_url,
+                "/api/wishlist/duff/000124",
+                method="DELETE",
+            )
+            self.assertEqual((status, body), (200, {"removed": True}))
+            status, _, body = self._request(
+                base_url,
+                "/api/wishlist/duff/000124/rules",
+            )
+            self.assertEqual((status, body), (200, {"rules": []}))
+
+            status, headers, body = self._request(
+                base_url,
+                "/api/wishlist/metro/000123/rules",
+                method="OPTIONS",
+                headers={
+                    "Origin": PRODUCT_EXPLORER_ORIGIN,
+                    "Access-Control-Request-Method": "GET",
+                },
+            )
+            self.assertEqual((status, body), (204, None))
+            self.assertIn("GET", headers.get("Access-Control-Allow-Methods", ""))
+
+            status, _, body = self._request(
+                base_url,
+                "/api/wishlist/metro/000124/rules",
+            )
+            self.assertEqual((status, body), (200, {"rules": None}))
+            status, _, body = self._request(
+                base_url,
+                "/api/wishlist/metro/000123/rules",
+                headers={"Origin": "http://example.invalid"},
+            )
+            self.assertEqual((status, body), (403, {"error": "origin_not_allowed"}))
+
     def test_same_leading_zero_code_in_two_stores_remains_independent(self):
         with self._serve() as (_, base_url):
             for store in ("metro", "duff"):

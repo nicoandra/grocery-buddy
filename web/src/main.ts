@@ -11,7 +11,183 @@ import {
 } from "./explorer.js";
 
 const API_ORIGIN = "http://127.0.0.1:8765";
+const WISHLIST_API_ORIGIN = "http://127.0.0.1:8766";
+const STORE_KEY = "metro";
 const SVG_NS = "http://www.w3.org/2000/svg";
+
+type WishlistRuleData = {
+  method: "target_total" | "savings" | "history_drop";
+  threshold_minor: number | null;
+  currency: string | null;
+  threshold_percent: string | null;
+  enabled: boolean;
+};
+
+type WishlistOfferData = {
+  position: number;
+  minimum_quantity: number;
+  intended_quantity: number;
+  offer_total_quantity: number;
+  offer_total_minor: number;
+  single_unit_baseline_minor: number;
+  currency: string;
+};
+
+type WishlistBatchData = {
+  batch_id: number;
+  store: string;
+  product_code: string;
+  observation_id: number;
+  recorded_at: string;
+  is_current: boolean;
+  offers: WishlistOfferData[];
+};
+
+type WishlistRuleMatchData = {
+  rule: WishlistRuleData;
+  observation_id: number;
+  observed_at: string;
+  details: Record<string, unknown>;
+};
+
+type WishlistEntryData = {
+  store: string;
+  product_code: string;
+  desired_quantity: number;
+  mode: "add_now" | "when_convenient";
+  rules: WishlistRuleData[];
+  current_observation_id: number | null;
+  current_offer_batch_id: number | null;
+  offer_batches: WishlistBatchData[];
+  readiness: { ready: boolean; matching_rules: WishlistRuleMatchData[] };
+};
+
+type WishlistIntentData = Pick<WishlistEntryData, "store" | "product_code" | "desired_quantity" | "mode" | "rules">;
+type ConfirmedOfferBatch = { batch_id: number; observation_id: number; store: string; product_code: string };
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function defaultRuleSet(): WishlistRuleData[] {
+  return [
+    { method: "target_total", threshold_minor: 1700, currency: "CAD", threshold_percent: null, enabled: true },
+    { method: "savings", threshold_minor: null, currency: null, threshold_percent: "15", enabled: true },
+    { method: "history_drop", threshold_minor: null, currency: null, threshold_percent: "8", enabled: true },
+  ];
+}
+
+function parseWishlistRule(value: unknown): WishlistRuleData {
+  if (!isRecord(value)
+    || !["target_total", "savings", "history_drop"].includes(String(value.method))
+    || !(value.threshold_minor === null || (Number.isSafeInteger(value.threshold_minor) && (value.threshold_minor as number) >= 0))
+    || !(value.currency === null || typeof value.currency === "string")
+    || !(value.threshold_percent === null || typeof value.threshold_percent === "string")
+    || typeof value.enabled !== "boolean") {
+    throw new Error("The local wishlist API returned an invalid rule.");
+  }
+  return value as WishlistRuleData;
+}
+
+function parseWishlistItems(payload: unknown): WishlistEntryData[] {
+  if (!isRecord(payload) || !Array.isArray(payload.items)) {
+    throw new Error("The local wishlist API returned an invalid item list.");
+  }
+  return payload.items.map((value): WishlistEntryData => {
+    if (!isRecord(value)
+      || typeof value.store !== "string"
+      || typeof value.product_code !== "string"
+      || !Number.isSafeInteger(value.desired_quantity)
+      || (value.desired_quantity as number) < 1
+      || (value.mode !== "add_now" && value.mode !== "when_convenient")
+      || !Array.isArray(value.rules)
+      || !(value.current_observation_id === null || (Number.isSafeInteger(value.current_observation_id) && (value.current_observation_id as number) > 0))
+      || !(value.current_offer_batch_id === null || (Number.isSafeInteger(value.current_offer_batch_id) && (value.current_offer_batch_id as number) > 0))
+      || !Array.isArray(value.offer_batches)
+      || !isRecord(value.readiness)
+      || typeof value.readiness.ready !== "boolean"
+      || !Array.isArray(value.readiness.matching_rules)) {
+      throw new Error("The local wishlist API returned an invalid item.");
+    }
+    const offerBatches = value.offer_batches.map((batchValue): WishlistBatchData => {
+      if (!isRecord(batchValue)
+        || !Number.isSafeInteger(batchValue.batch_id)
+        || typeof batchValue.store !== "string"
+        || typeof batchValue.product_code !== "string"
+        || !Number.isSafeInteger(batchValue.observation_id)
+        || typeof batchValue.recorded_at !== "string"
+        || typeof batchValue.is_current !== "boolean"
+        || !Array.isArray(batchValue.offers)) {
+        throw new Error("The local wishlist API returned an invalid offer batch.");
+      }
+      const offers = batchValue.offers.map((offerValue): WishlistOfferData => {
+        if (!isRecord(offerValue)
+          || !Number.isSafeInteger(offerValue.position)
+          || !Number.isSafeInteger(offerValue.minimum_quantity)
+          || !Number.isSafeInteger(offerValue.intended_quantity)
+          || !Number.isSafeInteger(offerValue.offer_total_quantity)
+          || !Number.isSafeInteger(offerValue.offer_total_minor)
+          || !Number.isSafeInteger(offerValue.single_unit_baseline_minor)
+          || typeof offerValue.currency !== "string") {
+          throw new Error("The local wishlist API returned an invalid offer.");
+        }
+        return offerValue as WishlistOfferData;
+      });
+      return { ...batchValue, offers } as WishlistBatchData;
+    });
+    const matches = value.readiness.matching_rules.map((matchValue): WishlistRuleMatchData => {
+      if (!isRecord(matchValue)
+        || !Number.isSafeInteger(matchValue.observation_id)
+        || typeof matchValue.observed_at !== "string"
+        || !isRecord(matchValue.details)) {
+        throw new Error("The local wishlist API returned invalid rule evidence.");
+      }
+      return {
+        rule: parseWishlistRule(matchValue.rule),
+        observation_id: matchValue.observation_id as number,
+        observed_at: matchValue.observed_at,
+        details: matchValue.details,
+      };
+    });
+    return {
+      store: value.store,
+      product_code: value.product_code,
+      desired_quantity: value.desired_quantity as number,
+      mode: value.mode,
+      rules: value.rules.map(parseWishlistRule),
+      current_observation_id: value.current_observation_id as number | null,
+      current_offer_batch_id: value.current_offer_batch_id as number | null,
+      offer_batches: offerBatches,
+      readiness: { ready: value.readiness.ready, matching_rules: matches },
+    };
+  });
+}
+
+function parseWishlistIntent(value: unknown): WishlistIntentData {
+  if (!isRecord(value)
+    || typeof value.store !== "string"
+    || typeof value.product_code !== "string"
+    || !Number.isSafeInteger(value.desired_quantity)
+    || (value.desired_quantity as number) < 1
+    || (value.mode !== "add_now" && value.mode !== "when_convenient")
+    || !Array.isArray(value.rules)) {
+    throw new Error("The local wishlist API returned an invalid saved item.");
+  }
+  return {
+    store: value.store,
+    product_code: value.product_code,
+    desired_quantity: value.desired_quantity as number,
+    mode: value.mode,
+    rules: value.rules.map(parseWishlistRule),
+  };
+}
+
+function parseRuleSet(payload: unknown): WishlistRuleData[] | null {
+  if (!isRecord(payload) || !(payload.rules === null || Array.isArray(payload.rules))) {
+    throw new Error("The local wishlist API returned invalid rule defaults.");
+  }
+  return payload.rules === null ? null : payload.rules.map(parseWishlistRule);
+}
 
 function byId<T extends HTMLElement>(id: string): T {
   const element = document.getElementById(id);
@@ -42,11 +218,57 @@ const historyCount = byId<HTMLSpanElement>("history-count");
 const chart = byId<SVGSVGElement>("price-chart");
 const chartEmpty = byId<HTMLParagraphElement>("chart-empty");
 const observationList = byId<HTMLDivElement>("observation-list");
+const wishlistReadiness = byId<HTMLSpanElement>("wishlist-readiness");
+const wishlistSummary = byId<HTMLParagraphElement>("wishlist-summary");
+const wishlistStoreKey = byId<HTMLElement>("wishlist-store-key");
+const wishlistProductCode = byId<HTMLElement>("wishlist-product-code");
+const monitorFavorite = byId<HTMLElement>("monitor-favorite");
+const wishlistMembership = byId<HTMLElement>("wishlist-membership");
+const wishlistApiStatus = byId<HTMLParagraphElement>("wishlist-api-status");
+const wishlistWriteError = byId<HTMLParagraphElement>("wishlist-write-error");
+const wishlistAddButton = byId<HTMLButtonElement>("wishlist-add");
+const wishlistEditButton = byId<HTMLButtonElement>("wishlist-edit");
+const wishlistRemoveButton = byId<HTMLButtonElement>("wishlist-remove");
+const wishlistForm = byId<HTMLFormElement>("wishlist-form");
+const wishlistSaveButton = byId<HTMLButtonElement>("wishlist-save");
+const wishlistCancelButton = byId<HTMLButtonElement>("wishlist-cancel");
+const wishlistAlert = byId<HTMLParagraphElement>("wishlist-alert");
+const wishlistEvidence = byId<HTMLUListElement>("wishlist-rule-evidence");
+const desiredQuantityInput = byId<HTMLInputElement>("desired-quantity");
+const addNowInput = byId<HTMLInputElement>("wishlist-mode-add-now");
+const whenConvenientInput = byId<HTMLInputElement>("wishlist-mode-convenient");
+const targetTotalEnabledInput = byId<HTMLInputElement>("rule-target-total-enabled");
+const targetTotalInput = byId<HTMLInputElement>("rule-target-total-threshold");
+const targetCurrencyInput = byId<HTMLInputElement>("rule-target-total-currency");
+const savingsEnabledInput = byId<HTMLInputElement>("rule-savings-enabled");
+const savingsInput = byId<HTMLInputElement>("rule-savings-threshold");
+const historyDropEnabledInput = byId<HTMLInputElement>("rule-history-drop-enabled");
+const historyDropInput = byId<HTMLInputElement>("rule-history-drop-threshold");
+const offerForm = byId<HTMLFormElement>("offer-entry-form");
+const offerMinimumInput = byId<HTMLInputElement>("offer-minimum-quantity");
+const offerTotalInput = byId<HTMLInputElement>("offer-total");
+const offerBaselineInput = byId<HTMLInputElement>("offer-baseline");
+const offerCurrencyInput = byId<HTMLInputElement>("offer-currency");
+const offerPreview = byId<HTMLDivElement>("offer-intended-preview");
+const offerWriteError = byId<HTMLParagraphElement>("offer-write-error");
+const offerSaveButton = byId<HTMLButtonElement>("offer-save");
+const currentOfferEvidence = byId<HTMLDivElement>("offer-current-evidence");
+const historicalOfferEvidence = byId<HTMLDivElement>("offer-history");
+const quantityUnit = byId<HTMLSpanElement>("quantity-unit");
 
 let products: Product[] = [];
 let activeProduct: Product | null = null;
+let activeLatestObservation: PriceObservation | null = null;
 let activeHistoryRequest: AbortController | null = null;
 let selectionVersion = 0;
+let wishlistItems: WishlistEntryData[] = [];
+let wishlistApiAvailable = false;
+let selectedRuleDefaults: WishlistRuleData[] = defaultRuleSet();
+let activeWishlistItem: WishlistEntryData | null = null;
+let confirmedWishlistIntent: WishlistIntentData | null = null;
+let confirmedOfferBatch: ConfirmedOfferBatch | null = null;
+let isWishlistEditing = false;
+let wishlistWritePending = false;
 
 async function getJson(path: string, signal?: AbortSignal): Promise<unknown> {
   const response = await fetch(`${API_ORIGIN}${path}`, {
@@ -59,6 +281,27 @@ async function getJson(path: string, signal?: AbortSignal): Promise<unknown> {
     signal,
   });
   if (!response.ok) throw new Error(`Local API request failed (${response.status}).`);
+  return response.json() as Promise<unknown>;
+}
+
+async function getWishlistJson(
+  path: string,
+  options: { method?: "GET" | "PUT" | "POST" | "DELETE"; body?: Record<string, unknown> } = {},
+): Promise<unknown> {
+  const method = options.method ?? "GET";
+  const hasBody = options.body !== undefined;
+  const response = await fetch(`${WISHLIST_API_ORIGIN}${path}`, {
+    method,
+    mode: "cors",
+    credentials: "omit",
+    cache: "no-store",
+    redirect: "error",
+    headers: hasBody
+      ? { Accept: "application/json", "Content-Type": "application/json" }
+      : { Accept: "application/json" },
+    ...(hasBody ? { body: JSON.stringify(options.body) } : {}),
+  });
+  if (!response.ok) throw new Error(`Local wishlist API request failed (${response.status}).`);
   return response.json() as Promise<unknown>;
 }
 
@@ -297,8 +540,645 @@ function renderHistory(product: Product, history: PriceObservation[]): void {
   }
 }
 
+function ruleLabel(method: WishlistRuleData["method"]): string {
+  if (method === "target_total") return "Target offer total";
+  if (method === "savings") return "Savings";
+  return "90-day history drop";
+}
+
+function completeRuleSet(rules: WishlistRuleData[]): WishlistRuleData[] {
+  const fallback = defaultRuleSet();
+  return fallback.map(defaultRule => {
+    const saved = rules.find(rule => rule.method === defaultRule.method);
+    return saved ? { ...saved } : { ...defaultRule, enabled: false };
+  });
+}
+
+function parseMoneyInput(value: string): number | null {
+  const match = /^(\d+)(?:\.(\d{1,2}))?$/.exec(value.trim());
+  if (!match) return null;
+  const whole = Number(match[1]);
+  const fraction = Number((match[2] ?? "").padEnd(2, "0"));
+  const minor = whole * 100 + fraction;
+  return Number.isSafeInteger(minor) ? minor : null;
+}
+
+function parsePercentInput(value: string): string | null {
+  const trimmed = value.trim();
+  if (!/^(?:\d+)(?:\.\d+)?$/.test(trimmed) || !Number.isFinite(Number(trimmed))) return null;
+  return trimmed;
+}
+
+function moneyInputValue(minor: number | null): string {
+  return minor === null ? "0.00" : (minor / 100).toFixed(2);
+}
+
+function populateWishlistEditor(item: WishlistEntryData | null, rules: WishlistRuleData[]): void {
+  desiredQuantityInput.value = String(item?.desired_quantity ?? 1);
+  addNowInput.checked = item?.mode === "add_now";
+  whenConvenientInput.checked = item?.mode !== "add_now";
+  const completeRules = completeRuleSet(rules);
+  const targetTotal = completeRules.find(rule => rule.method === "target_total")!;
+  const savings = completeRules.find(rule => rule.method === "savings")!;
+  const historyDrop = completeRules.find(rule => rule.method === "history_drop")!;
+  targetTotalEnabledInput.checked = targetTotal.enabled;
+  targetTotalInput.value = moneyInputValue(targetTotal.threshold_minor);
+  targetCurrencyInput.value = targetTotal.currency ?? "CAD";
+  savingsEnabledInput.checked = savings.enabled;
+  savingsInput.value = savings.threshold_percent ?? "15";
+  historyDropEnabledInput.checked = historyDrop.enabled;
+  historyDropInput.value = historyDrop.threshold_percent ?? "8";
+  quantityUnit.textContent = item
+    ? `Saved desired quantity: ${item.desired_quantity} · offer quantity is derived separately.`
+    : "Saved quantity remains separate from offer quantity.";
+  renderOfferPreview();
+}
+
+function readWishlistRules(): WishlistRuleData[] {
+  const targetThreshold = parseMoneyInput(targetTotalInput.value);
+  const targetCurrency = targetCurrencyInput.value.trim();
+  const savingsThreshold = parsePercentInput(savingsInput.value);
+  const historyThreshold = parsePercentInput(historyDropInput.value);
+  if (targetThreshold === null || !/^[A-Z]{3}$/.test(targetCurrency)
+    || savingsThreshold === null || historyThreshold === null) {
+    throw new Error("Enter valid rule thresholds and a three-letter uppercase target currency.");
+  }
+  return [
+    {
+      method: "target_total",
+      threshold_minor: targetThreshold,
+      currency: targetCurrency,
+      threshold_percent: null,
+      enabled: targetTotalEnabledInput.checked,
+    },
+    {
+      method: "savings",
+      threshold_minor: null,
+      currency: null,
+      threshold_percent: savingsThreshold,
+      enabled: savingsEnabledInput.checked,
+    },
+    {
+      method: "history_drop",
+      threshold_minor: null,
+      currency: null,
+      threshold_percent: historyThreshold,
+      enabled: historyDropEnabledInput.checked,
+    },
+  ];
+}
+
+function selectedWishlistItem(product: Product): WishlistEntryData | null {
+  return wishlistItems.find(item => item.store === STORE_KEY && item.product_code === product.product_code) ?? null;
+}
+
+function observationDescription(observationId: number | null, observedAt?: string): string {
+  if (observationId === null) return "No newest monitor observation is available.";
+  return `monitor observation #${observationId}${observedAt ? ` · ${formatObservedAt(observedAt)} (${observedAt})` : ""}`;
+}
+
+function describeOffer(offer: WishlistOfferData): string {
+  return `minimum ${offer.minimum_quantity}, intended ${offer.intended_quantity}; offer total ${formatListingPrice(offer.offer_total_minor, offer.currency)} for ${offer.offer_total_quantity}; baseline ${formatListingPrice(offer.single_unit_baseline_minor, offer.currency)} per unit`;
+}
+
+function renderOfferBatches(item: WishlistEntryData | null): void {
+  currentOfferEvidence.replaceChildren();
+  historicalOfferEvidence.replaceChildren();
+  const currentObservationId = item?.current_observation_id ?? null;
+  const latestObservedAt = activeLatestObservation?.observed_at;
+  const currentBatch = item?.offer_batches.find(batch =>
+    batch.is_current
+    && batch.observation_id === currentObservationId
+    && batch.batch_id === item.current_offer_batch_id,
+  );
+  if (!item || !currentBatch) {
+    const label = textElement("strong", "", currentObservationId === null
+      ? "No current offer evidence for the newest monitor observation."
+      : "No current offer evidence for the newest observation.");
+    currentOfferEvidence.append(label);
+    if (currentObservationId !== null) {
+      currentOfferEvidence.append(textElement(
+        "p",
+        "",
+        `Target-total and savings rules cannot use a historical batch for ${observationDescription(currentObservationId, latestObservedAt)}.`,
+      ));
+    }
+  } else {
+    currentOfferEvidence.append(
+      textElement("strong", "", "Current batch · linked to newest observation"),
+      textElement("p", "", `Current evidence · batch ${currentBatch.batch_id} · ${observationDescription(currentBatch.observation_id, latestObservedAt)}`),
+    );
+    for (const offer of currentBatch.offers) {
+      currentOfferEvidence.append(textElement("p", "", describeOffer(offer)));
+    }
+  }
+
+  const historical = item?.offer_batches.filter(batch => !batch.is_current) ?? [];
+  for (const batch of historical) {
+    const row = document.createElement("div");
+    row.className = "batch-row";
+    const head = document.createElement("div");
+    head.className = "batch-row-head";
+    head.append(
+      textElement("strong", "", `Historical batch ${batch.batch_id} · observation #${batch.observation_id} · recorded ${formatObservedAt(batch.recorded_at)}`),
+      textElement("span", "batch-history", "Historical · not current"),
+    );
+    row.append(head);
+    for (const offer of batch.offers) row.append(textElement("p", "", describeOffer(offer)));
+    historicalOfferEvidence.append(row);
+  }
+  if (!historical.length) {
+    historicalOfferEvidence.append(textElement("p", "offer-footnote", "No historical offer batches are recorded for this exact store/product."));
+  }
+}
+
+function describeMatch(match: WishlistRuleMatchData): string {
+  const details = match.details;
+  const currency = typeof details.currency === "string" ? details.currency : match.rule.currency;
+  const offerTotal = details.offer_total_minor;
+  const intendedQuantity = details.intended_quantity;
+  if (typeof offerTotal === "number" && typeof currency === "string") {
+    const quantity = typeof intendedQuantity === "number" ? ` for ${intendedQuantity} units` : "";
+    return `${formatListingPrice(offerTotal, currency)}${quantity} · ${observationDescription(match.observation_id, match.observed_at)}.`;
+  }
+  const prior = details.prior_price_minor;
+  const current = details.current_price_minor;
+  if (typeof prior === "number" && typeof current === "number" && typeof currency === "string") {
+    return `${formatListingPrice(prior, currency)} to ${formatListingPrice(current, currency)} · ${observationDescription(match.observation_id, match.observed_at)}.`;
+  }
+  return observationDescription(match.observation_id, match.observed_at);
+}
+
+function renderRuleEvidence(item: WishlistEntryData | null): void {
+  wishlistEvidence.replaceChildren();
+  const matches = item?.readiness.matching_rules ?? [];
+  for (const match of matches) {
+    const row = document.createElement("li");
+    row.append(
+      textElement("strong", "", `${ruleLabel(match.rule.method)} matched: `),
+      textElement("span", "", describeMatch(match)),
+    );
+    wishlistEvidence.append(row);
+  }
+  if (item?.mode === "when_convenient" && !matches.length) {
+    const enabledRules = item.rules.filter(rule => rule.enabled);
+    const message = enabledRules.length
+      ? `No enabled rule matched ${observationDescription(item.current_observation_id, activeLatestObservation?.observed_at)}.`
+      : "No rule is enabled; this conditional item stays waiting.";
+    wishlistEvidence.append(textElement("li", "", message));
+  }
+}
+
+function renderWishlist(item: WishlistEntryData | null = activeWishlistItem): void {
+  wishlistStoreKey.textContent = STORE_KEY;
+  wishlistProductCode.textContent = activeProduct?.product_code ?? "—";
+  const isFavorite = activeProduct?.sources.includes("favorites") ?? false;
+  monitorFavorite.textContent = isFavorite
+    ? "Present · monitor favorite (read-only)"
+    : "Not present · monitor membership is read-only";
+  wishlistWriteError.hidden = true;
+  if (!activeProduct) {
+    wishlistReadiness.className = "readiness-waiting";
+    wishlistReadiness.textContent = "Select a product";
+    wishlistMembership.textContent = "Not selected";
+    wishlistAddButton.hidden = true;
+    wishlistEditButton.hidden = true;
+    wishlistRemoveButton.hidden = true;
+    wishlistForm.hidden = true;
+    offerForm.hidden = true;
+    wishlistAlert.hidden = true;
+    wishlistAlert.textContent = "";
+    currentOfferEvidence.textContent = "Select a product to review offer evidence.";
+    historicalOfferEvidence.replaceChildren();
+    wishlistEvidence.replaceChildren();
+    return;
+  }
+  if (!wishlistApiAvailable) {
+    wishlistReadiness.className = "readiness-waiting";
+    wishlistReadiness.textContent = "Wishlist API unavailable";
+    wishlistMembership.textContent = "Local wishlist could not be loaded";
+    wishlistSummary.textContent = "Start the local wishlist API at 127.0.0.1:8766. Monitor data remains read-only.";
+    wishlistAddButton.hidden = true;
+    wishlistEditButton.hidden = true;
+    wishlistRemoveButton.hidden = true;
+    wishlistForm.hidden = true;
+    offerForm.hidden = true;
+    wishlistAlert.hidden = true;
+    wishlistAlert.textContent = "";
+    wishlistEvidence.replaceChildren();
+    return;
+  }
+
+  activeWishlistItem = item;
+  if (!item && confirmedWishlistIntent
+    && confirmedWishlistIntent.store === STORE_KEY
+    && confirmedWishlistIntent.product_code === activeProduct.product_code) {
+    const saved = confirmedWishlistIntent;
+    wishlistApiStatus.textContent = "Wishlist save confirmed · readiness and offer evidence need refresh.";
+    wishlistReadiness.className = "readiness-waiting";
+    wishlistReadiness.textContent = "Readiness needs refresh";
+    wishlistMembership.textContent = `Saved locally · desired quantity ${saved.desired_quantity}`;
+    wishlistSummary.textContent = `Wishlist save confirmed for ${saved.store} / ${saved.product_code} as ${saved.mode === "add_now" ? "Add now" : "Add when convenient"}. Refresh this product before reviewing readiness or changing the item.`;
+    wishlistAddButton.hidden = true;
+    wishlistEditButton.hidden = true;
+    wishlistRemoveButton.hidden = true;
+    wishlistForm.hidden = true;
+    offerForm.hidden = true;
+    wishlistAlert.hidden = true;
+    wishlistAlert.textContent = "";
+    wishlistEvidence.replaceChildren(textElement("li", "", "Rule evidence and readiness need refresh; no ready or waiting result is available."));
+    currentOfferEvidence.replaceChildren(textElement("strong", "", "Offer evidence needs refresh."));
+    historicalOfferEvidence.replaceChildren(textElement("p", "offer-footnote", "Current and historical offer status need refresh."));
+    return;
+  }
+  if (item && confirmedOfferBatch
+    && confirmedOfferBatch.store === item.store
+    && confirmedOfferBatch.product_code === item.product_code) {
+    wishlistApiStatus.textContent = "Offer batch confirmed · readiness and current/historical status need refresh.";
+    wishlistReadiness.className = "readiness-waiting";
+    wishlistReadiness.textContent = "Readiness needs refresh";
+    wishlistMembership.textContent = `Saved locally · desired quantity ${item.desired_quantity}`;
+    wishlistSummary.textContent = `Offer batch #${confirmedOfferBatch.batch_id} is saved for ${item.store} / ${item.product_code} against observation #${confirmedOfferBatch.observation_id}. Refresh before reviewing readiness or submitting another offer.`;
+    wishlistAddButton.hidden = true;
+    wishlistEditButton.hidden = true;
+    wishlistRemoveButton.hidden = true;
+    wishlistForm.hidden = true;
+    offerForm.hidden = true;
+    wishlistAlert.hidden = true;
+    wishlistAlert.textContent = "";
+    wishlistEvidence.replaceChildren(textElement("li", "", "Rule evidence and readiness need refresh; no ready or waiting result is available."));
+    currentOfferEvidence.replaceChildren(
+      textElement("strong", "", `Offer batch #${confirmedOfferBatch.batch_id} confirmed`),
+      textElement("p", "", `Saved for ${confirmedOfferBatch.store} / ${confirmedOfferBatch.product_code} against observation #${confirmedOfferBatch.observation_id}. Whether it is current or historical and its readiness impact need refresh. Do not submit this offer again before refreshing.`),
+    );
+    historicalOfferEvidence.replaceChildren(textElement("p", "offer-footnote", "Current and historical batch status needs refresh."));
+    return;
+  }
+  wishlistAddButton.hidden = item !== null || isWishlistEditing;
+  wishlistEditButton.hidden = item === null || isWishlistEditing;
+  wishlistRemoveButton.hidden = item === null || isWishlistEditing;
+  wishlistForm.hidden = !isWishlistEditing;
+  offerForm.hidden = item === null;
+  wishlistReadiness.className = item?.readiness.ready ? "readiness-ready" : "readiness-waiting";
+  if (!item) {
+    wishlistReadiness.textContent = isWishlistEditing ? "New local wishlist item" : "Not on wishlist";
+    wishlistMembership.textContent = "Not saved locally";
+    wishlistSummary.textContent = "Add an explicit local wishlist item. Monitor favorites are separate and unchanged.";
+    wishlistAlert.hidden = true;
+    wishlistAlert.textContent = "";
+    wishlistEvidence.replaceChildren();
+    renderOfferBatches(null);
+    return;
+  }
+
+  const matchCount = item.readiness.matching_rules.length;
+  wishlistReadiness.textContent = item.mode === "add_now"
+    ? "Ready · Add now"
+    : item.readiness.ready
+      ? `Ready · ${matchCount} matching rule${matchCount === 1 ? "" : "s"}`
+      : "Waiting · no rule matched";
+  wishlistMembership.textContent = `Saved locally · desired quantity ${item.desired_quantity}`;
+  wishlistSummary.textContent = item.mode === "add_now"
+    ? `Add now is ready immediately. Saved desired quantity: ${item.desired_quantity}.`
+    : `Add when convenient waits until any enabled rule matches. Saved desired quantity: ${item.desired_quantity}. The three rules are evaluated independently with OR semantics.`;
+  if (item.mode === "add_now") {
+    wishlistAlert.hidden = false;
+    wishlistAlert.textContent = `Local ready alert · Add now is immediately ready for ${observationDescription(item.current_observation_id, activeLatestObservation?.observed_at)}; no rule match is required.`;
+  } else if (matchCount) {
+    wishlistAlert.hidden = false;
+    wishlistAlert.textContent = `Local ready alert · matched ${item.readiness.matching_rules.map(match => ruleLabel(match.rule.method)).join(", ")} for ${observationDescription(item.readiness.matching_rules[0].observation_id, item.readiness.matching_rules[0].observed_at)}.`;
+  } else {
+    wishlistAlert.hidden = true;
+    wishlistAlert.textContent = "";
+  }
+  renderRuleEvidence(item);
+  renderOfferBatches(item);
+  if (isWishlistEditing) populateWishlistEditor(item, item.rules);
+  else {
+    desiredQuantityInput.value = String(item.desired_quantity);
+    const minimum = Number(offerMinimumInput.value);
+    const intended = Number.isSafeInteger(minimum) && minimum > 0
+      ? Math.ceil(item.desired_quantity / minimum) * minimum
+      : item.desired_quantity;
+    offerPreview.textContent = `Before save · intended quantity: ${intended} · ceil(${item.desired_quantity} desired ÷ ${minimum || 1} minimum) × ${minimum || 1} = ${intended}.`;
+  }
+}
+
+async function loadWishlistSnapshot(): Promise<void> {
+  try {
+    wishlistItems = parseWishlistItems(await getWishlistJson("/api/wishlist"));
+    wishlistApiAvailable = true;
+    wishlistApiStatus.textContent = "Local wishlist API connected · wishlist writes stay separate from monitor data.";
+  } catch {
+    wishlistApiAvailable = false;
+    wishlistApiStatus.textContent = "Local wishlist API unavailable · start make wishlist-api and reload.";
+  }
+  renderWishlist(null);
+}
+
+async function restoreRulesFor(product: Product, requestVersion: number): Promise<void> {
+  const existing = selectedWishlistItem(product);
+  if (existing) {
+    if (requestVersion !== selectionVersion) return;
+    activeWishlistItem = existing;
+    selectedRuleDefaults = completeRuleSet(existing.rules);
+    isWishlistEditing = false;
+    renderWishlist(existing);
+    return;
+  }
+  activeWishlistItem = null;
+  isWishlistEditing = false;
+  if (!wishlistApiAvailable) {
+    renderWishlist(null);
+    return;
+  }
+  try {
+    const path = `/api/wishlist/${encodeURIComponent(STORE_KEY)}/${encodeURIComponent(product.product_code)}/rules`;
+    const savedDefaults = parseRuleSet(await getWishlistJson(path));
+    if (requestVersion !== selectionVersion) return;
+    selectedRuleDefaults = savedDefaults === null ? defaultRuleSet() : completeRuleSet(savedDefaults);
+    renderWishlist(null);
+  } catch {
+    if (requestVersion !== selectionVersion) return;
+    wishlistApiAvailable = false;
+    wishlistApiStatus.textContent = "Local wishlist API unavailable while loading saved rule defaults.";
+    renderWishlist(null);
+  }
+}
+
+function setWishlistPending(pending: boolean): void {
+  wishlistWritePending = pending;
+  wishlistSaveButton.disabled = pending;
+  wishlistRemoveButton.disabled = pending;
+  offerSaveButton.disabled = pending;
+}
+
+function showWishlistWriteError(message: string): void {
+  wishlistWriteError.textContent = message;
+  wishlistWriteError.hidden = false;
+}
+
+async function refreshWishlistAfterWrite(): Promise<void> {
+  wishlistItems = parseWishlistItems(await getWishlistJson("/api/wishlist"));
+  confirmedWishlistIntent = null;
+  confirmedOfferBatch = null;
+  activeWishlistItem = activeProduct ? selectedWishlistItem(activeProduct) : null;
+  renderWishlist(activeWishlistItem);
+}
+
+async function saveWishlistItem(): Promise<void> {
+  if (!activeProduct || !wishlistApiAvailable || wishlistWritePending) return;
+  wishlistWriteError.hidden = true;
+  let confirmedIntent: WishlistIntentData | null = null;
+  try {
+    const desiredQuantity = Number(desiredQuantityInput.value);
+    if (!Number.isSafeInteger(desiredQuantity) || desiredQuantity < 1) {
+      throw new Error("Desired quantity must be a positive whole number.");
+    }
+    const rules = readWishlistRules();
+    const mode = addNowInput.checked ? "add_now" : "when_convenient";
+    setWishlistPending(true);
+    const result = await getWishlistJson("/api/wishlist", {
+      method: "PUT",
+      body: {
+        store: STORE_KEY,
+        product_code: activeProduct.product_code,
+        desired_quantity: desiredQuantity,
+        mode,
+        rules,
+      },
+    });
+    if (!isRecord(result) || !isRecord(result.item)) {
+      throw new Error("The local wishlist API did not confirm this exact item.");
+    }
+    confirmedIntent = parseWishlistIntent(result.item);
+    if (confirmedIntent.store !== STORE_KEY || confirmedIntent.product_code !== activeProduct.product_code) {
+      confirmedIntent = null;
+      throw new Error("The local wishlist API did not confirm this exact item.");
+    }
+    const savedProductCode = activeProduct.product_code;
+    wishlistItems = parseWishlistItems(await getWishlistJson("/api/wishlist"));
+    activeWishlistItem = wishlistItems.find(item =>
+      item.store === STORE_KEY && item.product_code === savedProductCode,
+    ) ?? null;
+    if (!activeWishlistItem) throw new Error("The local wishlist API saved the item but did not return it in the refreshed list.");
+    confirmedWishlistIntent = null;
+    confirmedOfferBatch = null;
+    selectedRuleDefaults = completeRuleSet(activeWishlistItem.rules);
+    isWishlistEditing = false;
+    renderWishlist(activeWishlistItem);
+  } catch (error) {
+    if (confirmedIntent) {
+      confirmedWishlistIntent = confirmedIntent;
+      confirmedOfferBatch = null;
+      activeWishlistItem = null;
+      isWishlistEditing = false;
+      renderWishlist(null);
+      showWishlistWriteError(`Wishlist save confirmed for ${confirmedIntent.store} / ${confirmedIntent.product_code}; readiness and offer evidence need refresh. Select this product again before further changes.`);
+    } else {
+      showWishlistWriteError(error instanceof Error ? `Wishlist save failed: ${error.message}` : "Wishlist save failed.");
+    }
+  } finally {
+    setWishlistPending(false);
+  }
+}
+
+async function removeWishlistItem(): Promise<void> {
+  if (!activeProduct || !activeWishlistItem || wishlistWritePending) return;
+  wishlistWriteError.hidden = true;
+  setWishlistPending(true);
+  const savedItem = activeWishlistItem;
+  try {
+    const path = `/api/wishlist/${encodeURIComponent(STORE_KEY)}/${encodeURIComponent(savedItem.product_code)}`;
+    const result = await getWishlistJson(path, { method: "DELETE" });
+    if (!isRecord(result) || result.removed !== true) {
+      throw new Error("The local wishlist API did not confirm removal.");
+    }
+    wishlistItems = wishlistItems.filter(item =>
+      !(item.store === savedItem.store && item.product_code === savedItem.product_code),
+    );
+    activeWishlistItem = null;
+    isWishlistEditing = false;
+    renderWishlist(null);
+    const rulesPath = `/api/wishlist/${encodeURIComponent(STORE_KEY)}/${encodeURIComponent(savedItem.product_code)}/rules`;
+    try {
+      const savedDefaults = parseRuleSet(await getWishlistJson(rulesPath));
+      selectedRuleDefaults = savedDefaults === null ? defaultRuleSet() : completeRuleSet(savedDefaults);
+    } catch {
+      showWishlistWriteError("The item was removed, but its saved rule defaults could not be loaded. The wishlist API may be unavailable.");
+    }
+  } catch (error) {
+    showWishlistWriteError(error instanceof Error ? `Wishlist removal failed: ${error.message}` : "Wishlist removal failed.");
+  } finally {
+    setWishlistPending(false);
+  }
+}
+
+function intendedQuantity(desired: number, minimum: number): number {
+  return Math.ceil(desired / minimum) * minimum;
+}
+
+function renderOfferPreview(): void {
+  const desiredQuantity = activeWishlistItem && !isWishlistEditing
+    ? activeWishlistItem.desired_quantity
+    : Number(desiredQuantityInput.value);
+  const minimum = Number(offerMinimumInput.value);
+  if (!Number.isSafeInteger(desiredQuantity) || desiredQuantity < 1
+    || !Number.isSafeInteger(minimum) || minimum < 1) {
+    offerPreview.textContent = "Before save · enter a positive whole desired quantity and offer minimum.";
+    return;
+  }
+  const quantity = intendedQuantity(desiredQuantity, minimum);
+  const baseline = parseMoneyInput(offerBaselineInput.value);
+  const currency = offerCurrencyInput.value.trim();
+  const baselineTotal = baseline === null ? null : baseline * quantity;
+  const baselineText = baselineTotal !== null && Number.isSafeInteger(baselineTotal)
+    && /^[A-Z]{3}$/.test(currency)
+    ? ` · baseline total ${formatListingPrice(baselineTotal, currency)}`
+    : "";
+  offerPreview.textContent = `Before save · intended quantity: ${quantity} · ceil(${desiredQuantity} desired ÷ ${minimum} minimum) × ${minimum} = ${quantity}${baselineText}.`;
+}
+
+async function saveLocalOffer(): Promise<void> {
+  if (!activeProduct || !activeWishlistItem || activeWishlistItem.current_observation_id === null || wishlistWritePending) return;
+  offerWriteError.hidden = true;
+  const desiredQuantity = activeWishlistItem.desired_quantity;
+  const minimumQuantity = Number(offerMinimumInput.value);
+  const offerTotalMinor = parseMoneyInput(offerTotalInput.value);
+  const baselineMinor = parseMoneyInput(offerBaselineInput.value);
+  const currency = offerCurrencyInput.value.trim();
+  if (!Number.isSafeInteger(minimumQuantity) || minimumQuantity < 1
+    || offerTotalMinor === null || baselineMinor === null
+    || !/^[A-Z]{3}$/.test(currency)) {
+    offerWriteError.textContent = "Enter positive whole minimum quantity, valid money amounts, and a three-letter uppercase currency.";
+    offerWriteError.hidden = false;
+    return;
+  }
+  const quantity = intendedQuantity(desiredQuantity, minimumQuantity);
+  if (!Number.isSafeInteger(quantity) || quantity < 1) {
+    offerWriteError.textContent = "The derived intended quantity is not valid.";
+    offerWriteError.hidden = false;
+    return;
+  }
+  const savedProductCode = activeProduct.product_code;
+  const savedObservationId = activeWishlistItem.current_observation_id;
+  let confirmedBatch: ConfirmedOfferBatch | null = null;
+  setWishlistPending(true);
+  try {
+    const path = `/api/wishlist/${encodeURIComponent(STORE_KEY)}/${encodeURIComponent(savedProductCode)}/offers`;
+    const result = await getWishlistJson(path, {
+      method: "POST",
+      body: {
+        observation_id: savedObservationId,
+        offers: [{
+          minimum_quantity: minimumQuantity,
+          offer_total_quantity: quantity,
+          offer_total_minor: offerTotalMinor,
+          single_unit_baseline_minor: baselineMinor,
+          currency,
+        }],
+      },
+    });
+    if (!isRecord(result) || !isRecord(result.batch)
+      || !Number.isSafeInteger(result.batch.batch_id)
+      || (result.batch.batch_id as number) < 1
+      || result.batch.observation_id !== savedObservationId) {
+      throw new Error("The local wishlist API did not confirm this offer batch and observation.");
+    }
+    confirmedBatch = {
+      batch_id: result.batch.batch_id as number,
+      observation_id: savedObservationId,
+      store: STORE_KEY,
+      product_code: savedProductCode,
+    };
+    await refreshWishlistAfterWrite();
+  } catch (error) {
+    if (confirmedBatch) {
+      confirmedOfferBatch = confirmedBatch;
+      confirmedWishlistIntent = null;
+      const sameActiveItem = activeProduct?.product_code === confirmedBatch.product_code
+        && activeWishlistItem?.store === confirmedBatch.store
+        && activeWishlistItem?.product_code === confirmedBatch.product_code;
+      if (sameActiveItem) {
+        renderWishlist(activeWishlistItem);
+      } else {
+        offerWriteError.textContent = `Offer batch #${confirmedBatch.batch_id} was saved for ${confirmedBatch.store} / ${confirmedBatch.product_code} against observation #${confirmedBatch.observation_id}; refresh that product before submitting another offer.`;
+        offerWriteError.hidden = false;
+      }
+    } else {
+      offerWriteError.textContent = error instanceof Error
+        ? `Local offer save failed: ${error.message}`
+        : "Local offer save failed.";
+      offerWriteError.hidden = false;
+    }
+  } finally {
+    setWishlistPending(false);
+  }
+}
+
+function wireWishlistControls(): void {
+  wishlistAddButton.addEventListener("click", () => {
+    if (!wishlistApiAvailable || !activeProduct) return;
+    wishlistWriteError.hidden = true;
+    activeWishlistItem = null;
+    isWishlistEditing = true;
+    populateWishlistEditor(null, selectedRuleDefaults);
+    renderWishlist(null);
+  });
+  wishlistEditButton.addEventListener("click", () => {
+    if (!activeWishlistItem) return;
+    wishlistWriteError.hidden = true;
+    isWishlistEditing = true;
+    populateWishlistEditor(activeWishlistItem, activeWishlistItem.rules);
+    renderWishlist(activeWishlistItem);
+  });
+  wishlistRemoveButton.addEventListener("click", () => { void removeWishlistItem(); });
+  wishlistSaveButton.addEventListener("click", () => { void saveWishlistItem(); });
+  wishlistForm.addEventListener("submit", event => {
+    event.preventDefault();
+    void saveWishlistItem();
+  });
+  wishlistCancelButton.addEventListener("click", () => {
+    isWishlistEditing = false;
+    wishlistWriteError.hidden = true;
+    renderWishlist(activeWishlistItem);
+  });
+  offerSaveButton.addEventListener("click", () => { void saveLocalOffer(); });
+  offerForm.addEventListener("submit", event => {
+    event.preventDefault();
+    void saveLocalOffer();
+  });
+  for (const input of [desiredQuantityInput, offerMinimumInput, offerBaselineInput, offerCurrencyInput]) {
+    input.addEventListener("input", renderOfferPreview);
+    input.addEventListener("change", renderOfferPreview);
+  }
+}
+
+async function refreshSelectedWishlist(product: Product, requestVersion: number): Promise<void> {
+  if (!wishlistApiAvailable) {
+    renderWishlist(null);
+    return;
+  }
+  try {
+    wishlistItems = parseWishlistItems(await getWishlistJson("/api/wishlist"));
+  } catch {
+    if (requestVersion !== selectionVersion) return;
+    wishlistApiAvailable = false;
+    wishlistApiStatus.textContent = "Local wishlist API unavailable while refreshing this product.";
+    renderWishlist(null);
+    return;
+  }
+  if (requestVersion !== selectionVersion) return;
+  confirmedWishlistIntent = null;
+  confirmedOfferBatch = null;
+  await restoreRulesFor(product, requestVersion);
+}
+
 async function selectProduct(product: Product): Promise<void> {
   activeProduct = product;
+  activeLatestObservation = product.latest_price;
+  activeWishlistItem = null;
+  isWishlistEditing = false;
   selectionVersion++;
   const thisSelection = selectionVersion;
   activeHistoryRequest?.abort();
@@ -306,19 +1186,25 @@ async function selectProduct(product: Product): Promise<void> {
   activeHistoryRequest = controller;
 
   renderProductList();
+  renderWishlist(null);
   describeLatestListing(product);
   historyCount.textContent = "Loading…";
   showChartMessage("Loading observed price history…");
   observationList.replaceChildren(textElement("p", "loading-message", "Loading observations…"));
 
   try {
-    const payload = await getJson(
-      `/api/products/${encodeURIComponent(product.product_code)}/history`,
-      controller.signal,
-    );
+    const [payload] = await Promise.all([
+      getJson(
+        `/api/products/${encodeURIComponent(product.product_code)}/history`,
+        controller.signal,
+      ),
+      refreshSelectedWishlist(product, thisSelection),
+    ]);
     const history = parseHistory(payload, product.product_code);
     if (thisSelection !== selectionVersion) return;
+    activeLatestObservation = history.at(-1) ?? product.latest_price;
     renderHistory(product, history);
+    renderWishlist(activeWishlistItem);
   } catch {
     if (thisSelection !== selectionVersion) return;
     historyCount.textContent = "Unavailable";
@@ -332,14 +1218,19 @@ async function selectProduct(product: Product): Promise<void> {
 }
 
 async function loadProducts(): Promise<void> {
+  const wishlistLoad = loadWishlistSnapshot();
   try {
     products = parseProducts(await getJson("/api/products"));
-    sourceStatus.textContent = "Local snapshot loaded · read-only";
+    await wishlistLoad;
+    sourceStatus.textContent = wishlistApiAvailable
+      ? "Read-only monitor snapshot · local wishlist connected"
+      : "Read-only monitor snapshot · wishlist API unavailable";
     renderProductList();
     if (products.length) await selectProduct(products[0]);
     else showChartMessage("There are no products to plot yet.");
   } catch {
-    sourceStatus.textContent = "Local API unavailable";
+    await wishlistLoad;
+    sourceStatus.textContent = "Read-only monitor API unavailable";
     productCount.textContent = "Could not load snapshot";
     const item = document.createElement("li");
     item.className = "product-list-state";
@@ -351,8 +1242,10 @@ async function loadProducts(): Promise<void> {
     message.setAttribute("role", "status");
     item.append(message);
     productList.replaceChildren(item);
+    renderWishlist(null);
   }
 }
 
+wireWishlistControls();
 bindNavigationToggle(byId<HTMLDivElement>("app-shell"), byId<HTMLButtonElement>("nav-toggle"));
 void loadProducts();
