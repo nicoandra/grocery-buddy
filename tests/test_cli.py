@@ -1,13 +1,17 @@
 import json
+import tempfile
 from contextlib import redirect_stderr, redirect_stdout
+from decimal import Decimal
 from io import StringIO
+from pathlib import Path
 from unittest import TestCase
 from unittest.mock import patch
 
 import grocery.models as models
 from grocery.adapters import UnsupportedOperation
 from grocery.cli import main
-from grocery.models import Product
+from grocery.models import Product, WishlistItem, WishlistRule
+from grocery.wishlist import SQLiteWishlistStore
 
 
 class FakeAdapter:
@@ -51,6 +55,127 @@ def run_with_fake_adapter(arguments):
 
 
 class CliTests(TestCase):
+    def test_wishlist_add_saves_next_order_locally_without_using_merchant_adapter(self):
+        with tempfile.TemporaryDirectory() as directory:
+            database_path = Path(directory) / "wishlist.sqlite3"
+            output = StringIO()
+            with patch(
+                "grocery.cli.get_adapter",
+                side_effect=AssertionError("merchant adapter must not be called"),
+            ), redirect_stdout(output):
+                result = main([
+                    "wishlist", "add", "metro", "00123",
+                    "--min-qty", "3", "--order", "next-order",
+                    "--db", str(database_path),
+                ])
+
+            self.assertEqual(result, 0)
+            self.assertIn("Saved locally", output.getvalue())
+            self.assertIn("metro:00123", output.getvalue())
+            self.assertIn("minimum quantity 3", output.getvalue())
+            self.assertIn("next-order", output.getvalue())
+            self.assertEqual(
+                SQLiteWishlistStore(database_path).get_item("metro", "00123"),
+                WishlistItem(
+                    store="metro",
+                    product_code="00123",
+                    desired_quantity=3,
+                    mode="add_now",
+                ),
+            )
+
+    def test_wishlist_add_when_in_a_deal_uses_only_matching_identity_rule_defaults(self):
+        with tempfile.TemporaryDirectory() as directory:
+            database_path = Path(directory) / "wishlist.sqlite3"
+            wishlist = SQLiteWishlistStore(database_path)
+            exact_rules = (
+                WishlistRule(method="history_drop", threshold_percent=Decimal("12")),
+            )
+            wishlist.add_or_update_item(
+                "metro", "00123", 1, mode="when_convenient", rules=exact_rules
+            )
+            wishlist.remove_item("metro", "00123")
+            wishlist.add_or_update_item(
+                "duff",
+                "00123",
+                1,
+                mode="when_convenient",
+                rules=(WishlistRule(method="history_drop", threshold_percent=Decimal("40")),),
+            )
+            wishlist.remove_item("duff", "00123")
+
+            output = StringIO()
+            with patch(
+                "grocery.cli.get_adapter",
+                side_effect=AssertionError("merchant adapter must not be called"),
+            ), redirect_stdout(output):
+                result = main([
+                    "wishlist", "add", "metro", "00123",
+                    "--min-qty", "5", "--order", "when-in-a-deal",
+                    "--db", str(database_path), "--json",
+                ])
+
+            self.assertEqual(result, 0)
+            payload = json.loads(output.getvalue())
+            self.assertEqual(payload["store"], "metro")
+            self.assertEqual(payload["product_code"], "00123")
+            self.assertEqual(payload["desired_quantity"], 5)
+            self.assertEqual(payload["mode"], "when_convenient")
+            self.assertEqual(payload["rules"], [exact_rules[0].to_dict()])
+            self.assertEqual(
+                SQLiteWishlistStore(database_path).get_item("metro", "00123"),
+                WishlistItem(
+                    store="metro",
+                    product_code="00123",
+                    desired_quantity=5,
+                    mode="when_convenient",
+                    rules=exact_rules,
+                ),
+            )
+
+    def test_wishlist_add_when_in_a_deal_keeps_empty_rules_without_saved_defaults(self):
+        with tempfile.TemporaryDirectory() as directory:
+            database_path = Path(directory) / "wishlist.sqlite3"
+            output = StringIO()
+            with patch(
+                "grocery.cli.get_adapter",
+                side_effect=AssertionError("merchant adapter must not be called"),
+            ), redirect_stdout(output):
+                result = main([
+                    "wishlist", "add", "metro", "00077",
+                    "--min-qty", "2", "--order", "when-in-a-deal",
+                    "--db", str(database_path), "--json",
+                ])
+
+            self.assertEqual(result, 0)
+            payload = json.loads(output.getvalue())
+            self.assertEqual(payload["mode"], "when_convenient")
+            self.assertEqual(payload["rules"], [])
+            self.assertEqual(
+                SQLiteWishlistStore(database_path).get_item("metro", "00077"),
+                WishlistItem(
+                    store="metro",
+                    product_code="00077",
+                    desired_quantity=2,
+                    mode="when_convenient",
+                ),
+            )
+
+    def test_wishlist_add_help_explains_order_semantics_and_required_quantity(self):
+        output = StringIO()
+        with redirect_stdout(output):
+            with self.assertRaises(SystemExit) as raised:
+                main(["wishlist", "add", "--help"])
+
+        self.assertEqual(raised.exception.code, 0)
+        help_text = output.getvalue()
+        self.assertIn("--min-qty N", help_text)
+        self.assertIn("--order {next-order,when-in-a-deal}", help_text)
+        self.assertIn("ready immediately", help_text)
+        self.assertIn("history-drop", help_text)
+        self.assertIn("no thresholds are invented", help_text)
+        self.assertIn("--db DB", help_text)
+
     def test_search_json_uses_fake_products_without_losing_nulls(self):
         output = StringIO()
 

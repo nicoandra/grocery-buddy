@@ -50,7 +50,16 @@ make test
 
 Use `make test-storage` for the focused SQLite suite.
 
-The CLI also supports `search`, `product`, `cart list`, `cart add`, `cart remove`, `store find`, `store set-pickup`, and `verify`, with JSON output via `--json`. Human-readable search output shows available normalized details such as descriptions, package size, unit price, regular price/sale status, variant IDs, and product/image URLs; absent fields are omitted and availability remains unknown unless the merchant provides it. JSON continues to expose the normalized fields, including nulls. Combined searches preserve successful per-store results and report store errors; an unavailable store does not erase another store's results.
+The CLI also supports `search`, `product`, `cart list`, `cart add`, `cart remove`, `wishlist add`, `store find`, `store set-pickup`, and `verify`, with JSON output via `--json`. Human-readable search output shows available normalized details such as descriptions, package size, unit price, regular price/sale status, variant IDs, and product/image URLs; absent fields are omitted and availability remains unknown unless the merchant provides it. JSON continues to expose the normalized fields, including nulls. Combined searches preserve successful per-store results and report store errors; an unavailable store does not erase another store's results.
+
+Add or update an item in the **existing local wishlist** with explicit minimum quantity and order mode:
+
+```sh
+.venv/bin/grocery wishlist add metro 00123 --min-qty 3 --order next-order
+.venv/bin/grocery wishlist add metro 00123 --min-qty 3 --order when-in-a-deal --json
+```
+
+Both `--min-qty` and `--order` are required; there are no implicit quantity or order defaults. `--min-qty` is the minimum desired unit count saved as the wishlist quantity. `next-order` stores `add_now`, which is ready immediately but does not move the item to the simulated cart; that remains a separate manual local action. `when-in-a-deal` stores `when_convenient` and waits for any current matching rule, including a qualifying history-drop rule. The command reuses saved rule defaults only for the exact store/product-code identity and never invents thresholds; if none exist, the item keeps the existing empty rule set. Product codes are passed and stored as strings, so leading zeroes are preserved. `--db PATH` selects the local SQLite file; the default is `.local/metro-monitor.sqlite3`, matching the wishlist API and the Makefile's default `DB_PATH`. This command writes only to local wishlist storage and never invokes the merchant adapter; it is distinct from `cart add`.
 
 ## Metro monitor storage
 

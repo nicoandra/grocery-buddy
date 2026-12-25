@@ -2,10 +2,15 @@ import argparse
 import json
 import sys
 from collections.abc import Callable, Mapping, Sequence
+from pathlib import Path
 from typing import Any
 
 from grocery.adapters import STORES, UnsupportedOperation, get_adapter
 from grocery.models import CartLine, Product
+from grocery.wishlist import SQLiteWishlistStore
+
+
+_DEFAULT_WISHLIST_DATABASE_PATH = ".local/metro-monitor.sqlite3"
 
 
 def _positive_int(value: str) -> int:
@@ -65,6 +70,46 @@ def _parser() -> argparse.ArgumentParser:
     cart_remove.add_argument("product_id")
     _add_json_option(cart_remove)
 
+    wishlist = commands.add_parser("wishlist", help="manage the existing local wishlist")
+    wishlist_commands = wishlist.add_subparsers(dest="wishlist_command", required=True)
+    wishlist_add = wishlist_commands.add_parser(
+        "add",
+        help="add or update an item in the local wishlist",
+        description=(
+            "Save minimum desired units to the local wishlist. next-order is ready immediately "
+            "but never moves an item to the simulated cart; when-in-a-deal waits for any current "
+            "matching rule, including history-drop. Existing exact-identity rule defaults are reused; "
+            "no thresholds are invented."
+        ),
+    )
+    wishlist_add.add_argument("store", choices=STORES)
+    wishlist_add.add_argument("product_code", help="exact product code string (leading zeroes are preserved)")
+    wishlist_add.add_argument(
+        "--min-qty",
+        type=_positive_int,
+        required=True,
+        metavar="N",
+        help="minimum desired units saved as the wishlist quantity (required)",
+    )
+    wishlist_add.add_argument(
+        "--order",
+        choices=("next-order", "when-in-a-deal"),
+        required=True,
+        help=(
+            "next-order: ready immediately, manual simulated-cart action still required; "
+            "when-in-a-deal: wait for any current matching rule (required)"
+        ),
+    )
+    wishlist_add.add_argument(
+        "--db",
+        default=_DEFAULT_WISHLIST_DATABASE_PATH,
+        help=(
+            "local SQLite database path "
+            f"(default: {_DEFAULT_WISHLIST_DATABASE_PATH}, same as the wishlist API)"
+        ),
+    )
+    _add_json_option(wishlist_add)
+
     store = commands.add_parser("store", help="find or set a Metro pickup store")
     store_commands = store.add_subparsers(dest="store_command", required=True)
     store_find = store_commands.add_parser("find", help="find nearby Metro pickup stores")
@@ -116,7 +161,29 @@ def _store_dispatch(args: argparse.Namespace) -> Any:
         return adapter.find_stores(args.postal_code)
     return adapter.set_pickup_store(args.store_id, args.postal_code)
 
+
+def _wishlist_dispatch(args: argparse.Namespace) -> dict[str, object]:
+    store = SQLiteWishlistStore(Path(args.db))
+    rules = store.latest_rule_set(args.store, args.product_code) or ()
+    mode = "add_now" if args.order == "next-order" else "when_convenient"
+    item = store.add_or_update_item(
+        args.store,
+        args.product_code,
+        args.min_qty,
+        mode=mode,
+        rules=rules,
+    )
+    return {
+        "operation": "wishlist_add",
+        "status": "saved_locally",
+        **item.to_dict(),
+    }
+
+
 def _dispatch(args: argparse.Namespace) -> tuple[Any, bool]:
+    if args.command == "wishlist":
+        return _wishlist_dispatch(args), False
+
     if args.command == "store":
         return _store_dispatch(args), False
 
@@ -225,6 +292,16 @@ def _human_value(value: Any, *, search_details: bool = False) -> str:
             )
         if operation == "cart_remove":
             return f"Cart remove dispatched to {value['store']} for {value['product_id']}."
+        if (
+            operation == "wishlist_add"
+            and value.get("status") == "saved_locally"
+            and all(key in value for key in ("store", "product_code", "desired_quantity", "mode"))
+        ):
+            order = "next-order" if value["mode"] == "add_now" else "when-in-a-deal"
+            return (
+                f"Saved locally to wishlist: {value['store']}:{value['product_code']} "
+                f"(minimum quantity {value['desired_quantity']}, order {order})."
+            )
         return "\n".join(
             f"{key}: {_human_value(item, search_details=search_details)}"
             for key, item in value.items()
