@@ -1,8 +1,11 @@
 import {
   bindNavigationToggle,
+  bindProductSearch,
   buildChartSegments,
+  filterProducts,
   formatListingPrice,
   formatObservedAt,
+  formatPriceOption,
   parseHistory,
   setChartVisibility,
   parseProducts,
@@ -208,12 +211,14 @@ function textElement<K extends keyof HTMLElementTagNameMap>(
 
 const sourceStatus = byId<HTMLParagraphElement>("source-status");
 const productCount = byId<HTMLParagraphElement>("product-count");
+const productSearch = byId<HTMLInputElement>("product-search");
 const productList = byId<HTMLUListElement>("product-list");
 const selectedTitle = byId<HTMLHeadingElement>("selected-title");
 const selectedCode = byId<HTMLParagraphElement>("selected-code");
 const selectedPrice = byId<HTMLParagraphElement>("selected-price");
 const selectedObserved = byId<HTMLParagraphElement>("selected-observed");
 const selectedRegular = byId<HTMLParagraphElement>("selected-regular");
+const selectedOptions = byId<HTMLDivElement>("selected-options");
 const historyCount = byId<HTMLSpanElement>("history-count");
 const chart = byId<SVGSVGElement>("price-chart");
 const chartEmpty = byId<HTMLParagraphElement>("chart-empty");
@@ -257,6 +262,7 @@ const historicalOfferEvidence = byId<HTMLDivElement>("offer-history");
 const quantityUnit = byId<HTMLSpanElement>("quantity-unit");
 
 let products: Product[] = [];
+let searchQuery = "";
 let activeProduct: Product | null = null;
 let activeLatestObservation: PriceObservation | null = null;
 let activeHistoryRequest: AbortController | null = null;
@@ -306,26 +312,33 @@ async function getWishlistJson(
 }
 
 function latestPriceText(product: Product): string {
-  if (!product.latest_price) return "No listing observation";
-  return formatListingPrice(
-    product.latest_price.current_price_minor,
-    product.latest_price.currency,
-  );
+  const latest = product.latest_price;
+  if (!latest) return "No listing observation";
+  const amount = formatListingPrice(latest.current_price_minor, latest.currency);
+  if (latest.current_price_minor === null) return amount;
+  return `${amount} · ${listingBasisText(latest)}`;
 }
 
 function renderProductList(): void {
   productList.replaceChildren();
-  productCount.textContent = `${products.length} ${products.length === 1 ? "product" : "products"} in snapshot`;
+  const visibleProducts = filterProducts(products, searchQuery);
+  const hasQuery = searchQuery.trim().length > 0;
+  productCount.textContent = hasQuery
+    ? `${visibleProducts.length} of ${products.length} products`
+    : `${products.length} ${products.length === 1 ? "product" : "products"} in snapshot`;
 
-  if (!products.length) {
+  if (!visibleProducts.length) {
     const item = document.createElement("li");
     item.className = "product-list-state";
-    item.append(textElement("p", "empty-message", "No products are present in the local snapshot."));
+    const message = hasQuery
+      ? `No products match “${searchQuery}”. Try another name, product code, or store.`
+      : "No products are present in the local snapshot.";
+    item.append(textElement("p", "empty-message", message));
     productList.append(item);
     return;
   }
 
-  for (const product of products) {
+  for (const product of visibleProducts) {
     const item = document.createElement("li");
     item.className = "product-list-item";
     const button = document.createElement("button");
@@ -355,10 +368,36 @@ function renderProductList(): void {
   }
 }
 
+function listingBasisText(observation: PriceObservation): string {
+  const matchingOptions = (observation.price_options ?? []).filter(option => {
+    const totalMinor = Math.round(option.total_price * 100);
+    return Number.isSafeInteger(totalMinor) && totalMinor === observation.current_price_minor;
+  });
+  if (!matchingOptions.length) return "Basis unknown / unnormalized";
+  const quantities = [...new Set(matchingOptions.map(option => option.min_quantity))]
+    .map(quantity => `${quantity} ${quantity === 1 ? "unit" : "units"}`);
+  return `Offer total for minimum purchase ${quantities.join(" or ")} (not unit-normalized)`;
+}
+
+function renderPriceOptions(observation: PriceObservation | null): void {
+  selectedOptions.replaceChildren();
+  const options = observation?.price_options ?? [];
+  if (!options.length) return;
+
+  const heading = textElement("p", "price-options-title", "Observed monitor price options");
+  const list = document.createElement("ul");
+  list.className = "price-options-list";
+  for (const option of options) {
+    list.append(textElement("li", "price-option", formatPriceOption(option, observation?.currency ?? null)));
+  }
+  selectedOptions.append(heading, list);
+}
+
 function describeLatestListing(product: Product): void {
   const latest = product.latest_price;
   selectedTitle.textContent = product.name;
   selectedCode.textContent = `Product code ${product.product_code}`;
+  renderPriceOptions(latest);
   if (!latest) {
     selectedPrice.textContent = "No listing observation";
     selectedObserved.textContent = "No captured listing is available for this product.";
@@ -367,7 +406,7 @@ function describeLatestListing(product: Product): void {
   }
 
   selectedPrice.textContent = formatListingPrice(latest.current_price_minor, latest.currency);
-  selectedObserved.textContent = `Observed ${formatObservedAt(latest.observed_at)} · ${latest.source ?? "source unavailable"}`;
+  selectedObserved.textContent = `Observed ${formatObservedAt(latest.observed_at)} · ${latest.source ?? "source unavailable"} · ${listingBasisText(latest)}`;
   selectedRegular.textContent = latest.regular_price_minor === null
     ? ""
     : `Regular listed price: ${formatListingPrice(latest.regular_price_minor, latest.currency)}`;
@@ -408,6 +447,12 @@ function showChartMessage(message: string): void {
 }
 
 function renderChart(product: Product, history: readonly PriceObservation[]): void {
+  if (history.some(observation => (observation.price_options ?? []).some(option => option.min_quantity > 1))) {
+    showChartMessage(
+      "Explicit multi-unit offer totals are shown in the observation list; this mixed-basis history is not plotted as a comparable single-unit price.",
+    );
+    return;
+  }
   const segments = buildChartSegments(history);
   const points = segments.flat();
   if (!points.length) {
@@ -535,6 +580,15 @@ function renderHistory(product: Product, history: PriceObservation[]): void {
         "observation-regular",
         `Regular listed price: ${formatListingPrice(observation.regular_price_minor, observation.currency)}`,
       ));
+    }
+    if ((observation.price_options ?? []).length) {
+      row.append(textElement(
+        "div",
+        "observation-options",
+        (observation.price_options ?? []).map(option => formatPriceOption(option, observation.currency)).join("; "),
+      ));
+    } else {
+      row.append(textElement("div", "observation-options", "Basis unknown / unnormalized"));
     }
     observationList.append(row);
   }
@@ -1248,4 +1302,8 @@ async function loadProducts(): Promise<void> {
 
 wireWishlistControls();
 bindNavigationToggle(byId<HTMLDivElement>("app-shell"), byId<HTMLButtonElement>("nav-toggle"));
+bindProductSearch(productSearch, query => {
+  searchQuery = query;
+  renderProductList();
+});
 void loadProducts();

@@ -3,6 +3,7 @@ from __future__ import annotations
 import argparse
 import ipaddress
 import json
+import math
 import os
 import re
 import socket
@@ -11,6 +12,7 @@ import sqlite3
 import stat
 import sys
 import threading
+from decimal import Decimal, InvalidOperation
 from collections.abc import Sequence
 from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -27,6 +29,12 @@ _CONTROL_ACK = b"ack\n"
 _CONTROL_REJECTED = b"error\n"
 _CONTROL_SOCKET_MODE = 0o600
 _CONTROL_TIMEOUT = 2.0
+_EXPLICIT_OFFER_TEXT = re.compile(r"\s*(\d+)\s*/\s*(\d+(?:[.,]\d+)?)\s*\$\s*\Z")
+_ALTERNATE_SINGLE_PRICE = re.compile(r"\bou\s+(\d+(?:[.,]\d+)?)\s*\$\s*ch\.", re.IGNORECASE)
+_EXPLICIT_UNIT_PRICE = re.compile(
+    r"(\d+(?:[.,]\d+)?)\s*\$\s*/\s*(?:(\d+(?:[.,]\d+)?)\s*)?(g|kg|ml|l)\b",
+    re.IGNORECASE,
+)
 
 
 @contextmanager
@@ -46,6 +54,168 @@ def _sale_flag(value: object) -> bool | None:
     return None if value is None else bool(value)
 
 
+def _finite_number(value: object) -> bool:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return False
+    try:
+        return math.isfinite(value)
+    except OverflowError:
+        return False
+
+
+def _source_decimal(value: object) -> Decimal | None:
+    if value is None or isinstance(value, bool):
+        return None
+    try:
+        amount = Decimal(str(value).replace(",", "."))
+    except (InvalidOperation, ValueError):
+        return None
+    return amount if amount.is_finite() and amount >= 0 else None
+
+
+def _source_minor_units(value: object) -> int | None:
+    amount = _source_decimal(value)
+    if amount is None:
+        return None
+    try:
+        cents = amount * 100
+        if cents != cents.to_integral_value():
+            return None
+        minor_units = int(cents)
+    except (InvalidOperation, OverflowError, ValueError):
+        return None
+    return minor_units if minor_units <= 9_007_199_254_740_991 else None
+
+
+def _legacy_price_options(payload: dict[str, object], current_price_minor: object) -> list[dict[str, object]]:
+    if (
+        type(current_price_minor) is not int
+        or current_price_minor < 0
+        or _source_minor_units(payload.get("price")) != current_price_minor
+    ):
+        return []
+
+    offer_quantity: int | None = None
+    price_text = payload.get("price_text")
+    offer_match = _EXPLICIT_OFFER_TEXT.fullmatch(price_text) if isinstance(price_text, str) else None
+    if offer_match:
+        try:
+            quantity = int(offer_match.group(1))
+        except ValueError:
+            quantity = 0
+        if (
+            1 < quantity <= 9_007_199_254_740_991
+            and _source_minor_units(offer_match.group(2)) == current_price_minor
+        ):
+            offer_quantity = quantity
+
+    unit_text = payload.get("unit_price")
+    alternate_minor: int | None = None
+    unit_matches: list[re.Match[str]] = []
+    if isinstance(unit_text, str):
+        alternate_match = _ALTERNATE_SINGLE_PRICE.search(unit_text)
+        if alternate_match:
+            alternate_minor = _source_minor_units(alternate_match.group(1))
+        unit_matches = list(_EXPLICIT_UNIT_PRICE.finditer(unit_text))
+
+    explicit_unit_price: float | None = None
+    explicit_basis: dict[str, object] | None = None
+    if offer_quantity is not None and len(unit_matches) == 1:
+        unit_match = unit_matches[0]
+        unit_amount = _source_decimal(unit_match.group(1))
+        basis_amount = _source_decimal(unit_match.group(2) or "1")
+        if unit_amount is not None and basis_amount is not None and basis_amount > 0:
+            try:
+                parsed_unit_price = float(unit_amount)
+                parsed_basis = float(basis_amount)
+            except (OverflowError, ValueError):
+                parsed_unit_price = parsed_basis = math.inf
+            if math.isfinite(parsed_unit_price) and math.isfinite(parsed_basis):
+                explicit_unit_price = parsed_unit_price
+                basis_quantity: int | float = (
+                    int(parsed_basis) if parsed_basis.is_integer() else parsed_basis
+                )
+                explicit_basis = {"quantity": basis_quantity, "unit": unit_match.group(3).lower()}
+
+    raw_expiry = payload.get("expires_at")
+    expires_at = raw_expiry.strip() if isinstance(raw_expiry, str) and raw_expiry.strip() else None
+    result: list[dict[str, object]] = []
+    if alternate_minor is not None and alternate_minor != current_price_minor:
+        result.append({
+            "total_price": alternate_minor / 100,
+            "min_quantity": 1,
+            "unit_price": None,
+            "unit_price_basis": None,
+            "expires_at": expires_at,
+        })
+    if offer_quantity is not None:
+        result.append({
+            "total_price": current_price_minor / 100,
+            "min_quantity": offer_quantity,
+            "unit_price": explicit_unit_price,
+            "unit_price_basis": explicit_basis,
+            "expires_at": expires_at,
+        })
+    return result
+
+
+def _stored_price_options(
+    payload_json: object,
+    current_price_minor: object,
+) -> list[dict[str, object]]:
+    if not isinstance(payload_json, str):
+        return []
+    try:
+        payload = json.loads(payload_json)
+    except (json.JSONDecodeError, TypeError):
+        return []
+    if not isinstance(payload, dict):
+        return []
+    if not isinstance(payload.get("price_options"), list):
+        return _legacy_price_options(payload, current_price_minor)
+
+    result: list[dict[str, object]] = []
+    for option in payload["price_options"]:
+        if not isinstance(option, dict):
+            continue
+        total_price = option.get("total_price")
+        min_quantity = option.get("min_quantity")
+        expires_at = option.get("expires_at")
+        if (
+            not _finite_number(total_price)
+            or total_price < 0
+            or type(min_quantity) is not int
+            or min_quantity < 1
+            or (expires_at is not None and not isinstance(expires_at, str))
+        ):
+            continue
+
+        unit_price = option.get("unit_price")
+        basis = option.get("unit_price_basis")
+        normalized_unit_price: float | int | None = None
+        normalized_basis: dict[str, object] | None = None
+        if (
+            _finite_number(unit_price)
+            and unit_price >= 0
+            and isinstance(basis, dict)
+            and _finite_number(basis.get("quantity"))
+            and basis["quantity"] > 0
+            and isinstance(basis.get("unit"), str)
+            and basis["unit"].strip()
+        ):
+            normalized_unit_price = unit_price
+            normalized_basis = {"quantity": basis["quantity"], "unit": basis["unit"].strip()}
+
+        result.append({
+            "total_price": total_price,
+            "min_quantity": min_quantity,
+            "unit_price": normalized_unit_price,
+            "unit_price_basis": normalized_basis,
+            "expires_at": expires_at,
+        })
+    return result
+
+
 def _price_point(
     current_price_minor: object,
     regular_price_minor: object,
@@ -53,6 +223,7 @@ def _price_point(
     on_sale: object,
     source: object,
     observed_at: object,
+    payload_json: object = None,
 ) -> dict[str, object]:
     return {
         "current_price_minor": current_price_minor,
@@ -61,6 +232,7 @@ def _price_point(
         "on_sale": _sale_flag(on_sale),
         "source": source,
         "observed_at": observed_at,
+        "price_options": _stored_price_options(payload_json, current_price_minor),
     }
 
 
@@ -73,7 +245,8 @@ def _list_products(database_path: Path) -> list[dict[str, object]]:
                       latest.currency AS latest_currency,
                       latest.on_sale AS latest_on_sale,
                       latest.source AS latest_source,
-                      latest.observed_at AS latest_observed_at
+                      latest.observed_at AS latest_observed_at,
+                      latest.payload_json AS latest_payload_json
                FROM monitor_product AS product
                LEFT JOIN price_observation AS latest
                  ON latest.id = (
@@ -111,6 +284,7 @@ def _list_products(database_path: Path) -> list[dict[str, object]]:
                 product["latest_on_sale"],
                 product["latest_source"],
                 product["latest_observed_at"],
+                product["latest_payload_json"],
             )
         result.append({
             "product_code": product["product_code"],
@@ -132,7 +306,7 @@ def _product_history(database_path: Path, product_code: str) -> list[dict[str, o
         if product is None:
             return None
         rows = connection.execute(
-            """SELECT price_minor, regular_price_minor, currency, on_sale, source, observed_at
+            """SELECT price_minor, regular_price_minor, currency, on_sale, source, observed_at, payload_json
                FROM price_observation
                WHERE store = ? AND product_code = ?
                ORDER BY observed_at, id""",
@@ -146,6 +320,7 @@ def _product_history(database_path: Path, product_code: str) -> list[dict[str, o
                 row["on_sale"],
                 row["source"],
                 row["observed_at"],
+                row["payload_json"],
             )
             for row in rows
         ]

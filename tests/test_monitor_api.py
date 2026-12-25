@@ -100,6 +100,7 @@ class MonitorQueryAPITests(unittest.TestCase):
                     "on_sale": False,
                     "source": "purchased",
                     "observed_at": "2025-01-03T03:04:05Z",
+                    "price_options": [],
                 },
             }]})
 
@@ -113,6 +114,7 @@ class MonitorQueryAPITests(unittest.TestCase):
                     "on_sale": True,
                     "source": "favorites",
                     "observed_at": "2025-01-02T03:04:05Z",
+                    "price_options": [],
                 },
                 {
                     "current_price_minor": 299,
@@ -121,12 +123,146 @@ class MonitorQueryAPITests(unittest.TestCase):
                     "on_sale": False,
                     "source": "purchased",
                     "observed_at": "2025-01-03T03:04:05Z",
+                    "price_options": [],
                 },
             ]})
             serialized = json.dumps({"products": listing, "history": history}, ensure_ascii=False)
             self.assertNotIn("payload", serialized)
             self.assertNotIn("private_payload_marker", serialized)
             self.assertNotIn("unit_price", serialized)
+
+    def test_explicit_price_options_are_projected_for_current_and_history_without_raw_payload(self):
+        store = SQLiteMonitorStore(self.database_path)
+        first_seen = datetime(2025, 1, 2, 3, 4, 5, tzinfo=timezone.utc)
+        latest_seen = first_seen + timedelta(days=1)
+        first_option = {
+            "total_price": 6.29,
+            "min_quantity": 1,
+            "unit_price": None,
+            "unit_price_basis": None,
+            "expires_at": None,
+        }
+        multi_buy_option = {
+            "total_price": 10.58,
+            "min_quantity": 2,
+            "unit_price": 1.058,
+            "unit_price_basis": {"quantity": 100, "unit": "g"},
+            "expires_at": None,
+        }
+        store.ingest_response(
+            "view_favorites",
+            {"favorites": [{
+                "code": "029145081064",
+                "name": "Package-priced product",
+                "price": "6.29",
+                "price_options": [first_option],
+            }]},
+            observed_at=first_seen,
+        )
+        store.ingest_response(
+            "view_purchased_products",
+            {"products": [{
+                "code": "029145081064",
+                "name": "Package-priced product",
+                "price": "10.58",
+                "price_options": [multi_buy_option, {
+                    "total_price": 10 ** 400,
+                    "min_quantity": 2,
+                    "unit_price": None,
+                    "unit_price_basis": None,
+                    "expires_at": None,
+                }],
+                "private_payload_marker": "must-not-be-serialized",
+            }]},
+            observed_at=latest_seen,
+        )
+        database_before_gets = self.database_path.read_bytes()
+
+        with self._serve() as (_, base_url):
+            status, _, listing = self._request(base_url, "/api/products")
+            self.assertEqual(status, 200)
+            latest = listing["products"][0]["latest_price"]
+            self.assertEqual(latest["current_price_minor"], 1058)
+            self.assertEqual(latest["price_options"], [multi_buy_option])
+
+            status, _, history = self._request(base_url, "/api/products/029145081064/history")
+            self.assertEqual(status, 200)
+            self.assertEqual(
+                [point["price_options"] for point in history["history"]],
+                [[first_option], [multi_buy_option]],
+            )
+            serialized = json.dumps({"products": listing, "history": history})
+            self.assertNotIn("private_payload_marker", serialized)
+            self.assertNotIn("price_text", serialized)
+
+        self.assertEqual(self.database_path.read_bytes(), database_before_gets)
+
+    def test_explicit_legacy_offer_fields_project_package_option_without_inference(self):
+        store = SQLiteMonitorStore(self.database_path)
+        observed_at = datetime(2025, 4, 1, 12, 0, tzinfo=timezone.utc)
+        source_product = {
+            "code": "029145081064",
+            "name": "Package-priced product",
+            "price": "10.58",
+            "price_text": "2 / 10,58 $",
+            "unit_price": "ou 6,29 $ ch. 1,06 $ /100 g",
+            "size": "500 g",
+            "is_weighted": False,
+            "private_payload_marker": "must-not-be-serialized",
+        }
+        ambiguous_product = {
+            **source_product,
+            "code": "029145081065",
+            "name": "Ambiguous package-priced product",
+            "price_text": "2 for 10,58 $",
+            "unit_price": None,
+        }
+        explicitly_empty_product = {
+            **source_product,
+            "code": "029145081066",
+            "name": "Explicitly empty normalized options",
+            "price_options": [],
+        }
+        store.ingest_response(
+            "view_favorites",
+            {"favorites": [source_product, ambiguous_product, explicitly_empty_product]},
+            observed_at=observed_at,
+        )
+        expected_options = [
+            {
+                "total_price": 6.29,
+                "min_quantity": 1,
+                "unit_price": None,
+                "unit_price_basis": None,
+                "expires_at": None,
+            },
+            {
+                "total_price": 10.58,
+                "min_quantity": 2,
+                "unit_price": 1.06,
+                "unit_price_basis": {"quantity": 100, "unit": "g"},
+                "expires_at": None,
+            },
+        ]
+        database_before_gets = self.database_path.read_bytes()
+
+        with self._serve() as (_, base_url):
+            status, _, listing = self._request(base_url, "/api/products")
+            self.assertEqual(status, 200)
+            products = {product["product_code"]: product for product in listing["products"]}
+            self.assertEqual(products["029145081064"]["latest_price"]["price_options"], expected_options)
+            self.assertEqual(products["029145081065"]["latest_price"]["price_options"], [])
+            self.assertEqual(products["029145081066"]["latest_price"]["price_options"], [])
+
+            status, _, history = self._request(base_url, "/api/products/029145081064/history")
+            self.assertEqual(status, 200)
+            self.assertEqual(history["history"][0]["price_options"], expected_options)
+            serialized = json.dumps({"products": listing, "history": history})
+            self.assertNotIn("price_text", serialized)
+            self.assertNotIn("private_payload_marker", serialized)
+            self.assertNotIn("5.29", serialized)
+
+        self.assertEqual(self.database_path.read_bytes(), database_before_gets)
 
     def test_empty_listing_and_unknown_product_are_explicit(self):
         SQLiteMonitorStore(self.database_path)
@@ -267,6 +403,7 @@ class MonitorQueryAPITests(unittest.TestCase):
                     "on_sale": False,
                     "source": "favorites",
                     "observed_at": "2025-02-03T04:05:06Z",
+                    "price_options": [],
                 },
             }]})
 
@@ -279,6 +416,7 @@ class MonitorQueryAPITests(unittest.TestCase):
                 "on_sale": False,
                 "source": "favorites",
                 "observed_at": "2025-02-03T04:05:06Z",
+                "price_options": [],
             }]})
             self.assertEqual(self.database_path.read_bytes(), database_before_gets)
 

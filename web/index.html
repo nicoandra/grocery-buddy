@@ -85,12 +85,12 @@
               </div>
             </div>
             <label class="search-wrap">
-              <span class="sr-only">Search products. Unavailable until product search is implemented.</span>
+              <span class="sr-only">Filter loaded products by name, product code, or store</span>
               <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.4" stroke="currentColor" stroke-width="1.8"/><path d="m15.5 15.5 4 4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
-              <input id="product-search" type="search" autocomplete="off" placeholder="Search products · coming later" disabled>
+              <input id="product-search" type="search" autocomplete="off" placeholder="Filter by name, code, or store">
             </label>
             <p class="list-caption" id="product-list-label">Latest observed listing</p>
-            <ul class="product-list" id="product-list" aria-labelledby="products-title product-count product-list-label" aria-describedby="product-list-note">
+            <ul class="product-list" id="product-list" tabindex="0" aria-labelledby="products-title product-count product-list-label" aria-describedby="product-list-note">
               <li class="product-list-state"><p class="loading-message" role="status">Loading products…</p></li>
             </ul>
             <p class="list-footer" id="product-list-note">Listings are shown as captured. Package prices are not normalized per unit and should not be compared as unit prices.</p>
@@ -114,6 +114,7 @@
               <div class="price-tag">LISTING OBSERVATION<span>Not a price paid</span></div>
             </div>
             <p class="regular-price" id="selected-regular"></p>
+            <div id="selected-options" class="price-options" aria-label="Observed monitor price options"></div>
 
             <section class="chart-section" aria-labelledby="history-title">
               <div class="chart-head">

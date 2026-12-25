@@ -1,7 +1,14 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import * as explorer from "../src/explorer.ts";
-import { buildChartSegments, formatListingPrice } from "../src/explorer.ts";
+import {
+  buildChartSegments,
+  formatListingPrice,
+  filterProducts,
+  formatPriceOption,
+  parseProducts,
+  type Product,
+} from "../src/explorer.ts";
 import "./product-flow.test.mjs";
 
 function observation(observedAt: string, currentPriceMinor: number | null) {
@@ -19,6 +26,47 @@ test("listing prices use observed integer cents and keep missing prices unavaila
   assert.equal(formatListingPrice(349, "CAD"), "CAD $3.49");
   assert.equal(formatListingPrice(0, "CAD"), "CAD $0.00");
   assert.equal(formatListingPrice(null, "CAD"), "Price unavailable");
+});
+
+test("price options keep explicit multi-buy totals and never infer per-item prices", () => {
+  const [product] = parseProducts({
+    products: [{
+      product_code: "029145081064",
+      name: "Package-priced product",
+      sources: ["favorites"],
+      first_seen_at: null,
+      last_seen_at: null,
+      latest_price: {
+        current_price_minor: 1058,
+        regular_price_minor: 629,
+        currency: "CAD",
+        on_sale: true,
+        source: "favorites",
+        observed_at: "2025-04-01T12:00:00Z",
+        price_options: [{
+          total_price: 10.58,
+          min_quantity: 2,
+          unit_price: null,
+          unit_price_basis: null,
+          expires_at: null,
+        }, {
+          total_price: 10.58,
+          min_quantity: 2,
+          unit_price: 1.058,
+          unit_price_basis: { quantity: 100, unit: "g" },
+          expires_at: null,
+        }],
+      },
+    }],
+  });
+  const options = product.latest_price?.price_options ?? [];
+
+  assert.equal(formatPriceOption(options[0], "CAD"), "Min. buy 2 units: CAD $10.58 total offer");
+  assert.equal(
+    formatPriceOption(options[1], "CAD"),
+    "Min. buy 2 units: CAD $10.58 total offer · CAD $1.06 / 100 g",
+  );
+  assert.doesNotMatch(formatPriceOption(options[0], "CAD"), /per item|\/ unit|unit price/i);
 });
 
 test("price chart segments preserve observations and leave gaps for missing prices", () => {
@@ -49,6 +97,21 @@ test("history with no available current listing prices has no chart segments", (
     observation("2025-03-01T10:00:00Z", null),
     observation("2025-03-02T10:00:00Z", null),
   ]), []);
+});
+
+test("client-side product filtering handles accents, variants, codes, stores, empty queries, and no matches", () => {
+  const products = [
+    { store: "metro", product_code: "065633132115", name: "Céréales à la cannelle" },
+    { store: "metro", product_code: "059749984287", name: "Yogourt Skyr nature 2 %" },
+    { store: "iga", product_code: "000123", name: "Pommes rouges" },
+  ] as Product[];
+
+  assert.deepEqual(filterProducts(products, "cereales"), [products[0]]);
+  assert.deepEqual(filterProducts(products, "yogurt skyr"), [products[1]]);
+  assert.deepEqual(filterProducts(products, "059749984287"), [products[1]]);
+  assert.deepEqual(filterProducts(products, "IGA"), [products[2]]);
+  assert.deepEqual(filterProducts(products, ""), products);
+  assert.deepEqual(filterProducts(products, "nothing matches"), []);
 });
 
 test("chart visibility reveals its SVG by removing the hidden attribute", () => {

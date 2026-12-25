@@ -25,6 +25,7 @@ class FakeElement {
     this.checked = this.attributes.has("checked");
     this.value = this.attributes.get("value") ?? "";
     this.dataset = {};
+    this.style = {};
     this.classList = {
       toggle: name => {
         const classes = new Set(this.className.split(/\s+/).filter(Boolean));
@@ -54,6 +55,10 @@ class FakeElement {
 
   setAttribute(name, value) {
     this.attributes.set(name, String(value));
+  }
+
+  removeAttribute(name) {
+    this.attributes.delete(name);
   }
 
   getAttribute(name) {
@@ -123,9 +128,14 @@ function createApis({
   failNextWishlistWrite = false,
   failWishlistRefreshAfterPut = false,
   failWishlistRefreshAfterOffer = false,
+  extraProducts = [],
+  monitorCurrentPriceMinor = 479,
+  monitorProductCode = "000123",
+  monitorPriceOptions = [],
+  monitorHistory = null,
 } = {}) {
   const calls = [];
-  const productCode = "000123";
+  const productCode = monitorProductCode;
   let latestObservationId = 71;
   let latestObservedAt = "2025-04-01T12:00:00Z";
   let item = null;
@@ -143,22 +153,24 @@ function createApis({
     first_seen_at: "2025-03-01T12:00:00Z",
     last_seen_at: latestObservedAt,
     latest_price: {
-      current_price_minor: 479,
+      current_price_minor: monitorCurrentPriceMinor,
       regular_price_minor: null,
       currency: "CAD",
       on_sale: null,
       source: "favorites",
       observed_at: latestObservedAt,
+      price_options: clone(monitorPriceOptions),
     },
   });
-  const history = () => [{
-    current_price_minor: 479,
+  const history = () => monitorHistory === null ? [{
+    current_price_minor: monitorCurrentPriceMinor,
     regular_price_minor: null,
     currency: "CAD",
     on_sale: null,
     source: "favorites",
     observed_at: latestObservedAt,
-  }];
+    price_options: clone(monitorPriceOptions),
+  }] : clone(monitorHistory);
   const identityKey = (store, code) => `${store}\u0000${code}`;
   const currentItem = () => {
     if (!item) return null;
@@ -216,7 +228,7 @@ function createApis({
 
     if (url.origin === "http://127.0.0.1:8765") {
       if (method !== "GET") return jsonResponse({ error: "method_not_allowed" }, 405);
-      if (url.pathname === "/api/products") return jsonResponse({ products: [product()] });
+      if (url.pathname === "/api/products") return jsonResponse({ products: [product(), ...clone(extraProducts)] });
       if (url.pathname === `/api/products/${productCode}/history`) {
         return jsonResponse({ product_code: productCode, history: history() });
       }
@@ -347,6 +359,96 @@ function selectMode(document, mode) {
   setChecked(document, "wishlist-mode-add-now", mode === "add_now");
   setChecked(document, "wishlist-mode-convenient", mode === "when_convenient");
 }
+
+test("Product Explorer filters loaded products in place without issuing API requests", async () => {
+  const { document, apis } = await mount({ extraProducts: [{
+    product_code: "000456",
+    name: "Pommes rouges",
+    store: "iga",
+    sources: ["favorites"],
+    first_seen_at: "2025-03-01T12:00:00Z",
+    last_seen_at: "2025-04-01T12:00:00Z",
+    latest_price: null,
+  }] });
+  const search = element(document, "product-search");
+  assert.equal(search.disabled, false, "the accessible in-place search is enabled");
+  assert.match(indexHtml, /Filter loaded products by name, product code, or store/);
+  const requestCount = apis.calls.length;
+
+  setValue(document, "product-search", "organic");
+  assert.match(element(document, "product-list").textContent, /Organic Gala apples/);
+  assert.doesNotMatch(element(document, "product-list").textContent, /Pommes rouges/);
+  setValue(document, "product-search", "000456");
+  assert.match(element(document, "product-list").textContent, /Pommes rouges/);
+  assert.doesNotMatch(element(document, "product-list").textContent, /Organic Gala apples/);
+  setValue(document, "product-search", "IGA");
+  assert.match(element(document, "product-list").textContent, /Pommes rouges/);
+  setValue(document, "product-search", "not a loaded product");
+  assert.match(element(document, "product-list").textContent, /No products match/);
+  assert.equal(apis.calls.length, requestCount, "typing only filters the already-loaded snapshot");
+});
+
+test("Product Explorer keeps explicit multi-buy totals distinct in current and historical views", async () => {
+  const singleUnit = {
+    total_price: 6.29,
+    min_quantity: 1,
+    unit_price: null,
+    unit_price_basis: null,
+    expires_at: null,
+  };
+  const multiBuy = {
+    total_price: 10.58,
+    min_quantity: 2,
+    unit_price: 1.06,
+    unit_price_basis: { quantity: 100, unit: "g" },
+    expires_at: null,
+  };
+  const { document, apis } = await mount({
+    monitorCurrentPriceMinor: 1058,
+    monitorProductCode: "029145081064",
+    monitorPriceOptions: [multiBuy],
+    monitorHistory: [{
+      current_price_minor: 629,
+      regular_price_minor: null,
+      currency: "CAD",
+      on_sale: null,
+      source: "favorites",
+      observed_at: "2025-03-01T12:00:00Z",
+      price_options: [singleUnit],
+    }, {
+      current_price_minor: 1058,
+      regular_price_minor: null,
+      currency: "CAD",
+      on_sale: null,
+      source: "favorites",
+      observed_at: "2025-04-01T12:00:00Z",
+      price_options: [multiBuy],
+    }],
+  });
+
+  assert.ok(element(document, "selected-price").textContent.includes("CAD $10.58"));
+  assert.ok(element(document, "product-list").textContent.includes("Offer total for minimum purchase 2 units"));
+  assert.match(element(document, "selected-observed").textContent, /minimum purchase 2 units|offer total.*2 units/i);
+  assert.ok(element(document, "selected-options").textContent.includes("Min. buy 2 units: CAD $10.58 total offer"));
+  assert.ok(element(document, "selected-options").textContent.includes("CAD $1.06 / 100 g"));
+  assert.equal(element(document, "selected-options").textContent.includes("CAD $5.29 / unit"), false);
+  assert.ok(element(document, "observation-list").textContent.includes("Min. buy 2 units: CAD $10.58 total offer"));
+  assert.ok(element(document, "observation-list").textContent.includes("Min. buy 1 unit: CAD $6.29"));
+  assert.notEqual(element(document, "price-chart").getAttribute("hidden"), null);
+  assert.match(element(document, "chart-empty").textContent, /multi-unit|offer total.*not plotted|not compared/i);
+  assert.equal(element(document, "observation-list").textContent.includes("CAD $5.29 / unit"), false);
+  assert.match(element(document, "offer-current-evidence").textContent, /No current offer evidence/);
+  assert.equal(apis.offerBatches().length, 0);
+});
+
+test("Product Explorer labels raw listing amounts as unknown and unnormalized when option metadata is absent", async () => {
+  const { document } = await mount({ monitorCurrentPriceMinor: 1058 });
+
+  assert.equal(element(document, "selected-price").textContent, "CAD $10.58");
+  assert.ok(element(document, "product-list").textContent.includes("Basis unknown / unnormalized"));
+  assert.match(element(document, "selected-observed").textContent, /Basis unknown \/ unnormalized/);
+  assert.match(element(document, "observation-list").textContent, /Basis unknown \/ unnormalized/);
+});
 
 test("Product Explorer uses S10 wishlist wording and preserves the stored quantity and mode values", async () => {
   assert.match(indexHtml, /<label class="field-label" for="desired-quantity">Minimum quantity to buy<\/label>/);

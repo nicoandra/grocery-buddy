@@ -79,7 +79,7 @@ h1 { margin: 0; color: var(--ink); font-size: 25px; line-height: 1.2; letter-spa
 .workspace { display: grid; grid-template-columns: minmax(285px, 330px) minmax(0, 1fr); align-items: start; gap: 17px; }
 .panel { min-width: 0; overflow: hidden; border: 1px solid var(--line); border-radius: var(--radius); background: var(--paper); box-shadow: var(--shadow); }
 
-.products-panel { min-height: 620px; }
+.products-panel { height: min(680px, calc(100vh - 190px)); min-height: 360px; display: flex; flex-direction: column; }
 .products-head { display: flex; align-items: center; justify-content: space-between; padding: 17px 17px 12px; }
 .products-head h2 { margin: 0; color: #1b374b; font-size: 14px; letter-spacing: -.12px; }
 .products-head p { margin: 4px 0 0; color: #607787; font-size: 11px; }
@@ -89,7 +89,8 @@ h1 { margin: 0; color: var(--ink); font-size: 25px; line-height: 1.2; letter-spa
 .search-wrap input::placeholder { color: #637a89; opacity: 1; }
 .search-wrap input:disabled { color: #536d7c; opacity: 1; background: #f8fafb; }
 .list-caption { margin: 0 17px; padding: 11px 0 8px; border-top: 1px solid var(--line-soft); color: #607787; font-size: 10px; font-weight: 730; letter-spacing: .85px; text-transform: uppercase; }
-.product-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; margin: 0; padding: 0 8px 8px; list-style: none; }
+.product-list { min-height: 0; flex: 1 1 auto; display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; margin: 0; padding: 0 8px 8px; overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; list-style: none; }
+.product-list:focus-visible { outline: 3px solid #1677a8; outline-offset: -3px; }
 .product-list-item, .product-list-state { min-width: 0; }
 .product-row { width: 100%; min-width: 0; display: grid; grid-template-columns: 37px minmax(0, 1fr) auto; align-items: center; gap: 8px 10px; padding: 10px 9px; border: 1px solid transparent; border-radius: 10px; background: transparent; text-align: left; cursor: pointer; }
 .product-row:hover { background: #f5fafc; }
@@ -98,7 +99,7 @@ h1 { margin: 0; color: var(--ink); font-size: 25px; line-height: 1.2; letter-spa
 .product-copy { min-width: 0; }
 .product-name { display: block; overflow: hidden; color: #1d394d; font-size: 11.5px; font-weight: 680; text-overflow: ellipsis; white-space: nowrap; }
 .product-code { display: block; margin-top: 3px; color: #5c7483; font-size: 10px; }
-.product-row-price { align-self: start; padding-top: 1px; color: #1e4054; font-size: 12px; font-weight: 730; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.product-row-price { max-width: 138px; align-self: start; padding-top: 1px; color: #1e4054; font-size: 11px; font-weight: 730; font-variant-numeric: tabular-nums; text-align: right; overflow-wrap: anywhere; }
 .product-row-observed { grid-column: 2 / 4; overflow: hidden; color: #68808e; font-size: 9px; text-overflow: ellipsis; white-space: nowrap; }
 .loading-message, .empty-message { margin: 0; padding: 18px 12px; color: #5c7483; font-size: 11px; line-height: 1.5; }
 .list-footer { margin: 2px 15px 0; padding: 11px 2px 14px; border-top: 1px solid var(--line-soft); color: #607787; font-size: 10px; line-height: 1.5; }
@@ -119,6 +120,10 @@ h1 { margin: 0; color: var(--ink); font-size: 25px; line-height: 1.2; letter-spa
 .price-tag { max-width: 180px; padding: 7px 9px; border: 1px solid #d8e8e4; border-radius: 8px; color: #326854; background: #eff8f4; font-size: 10px; font-weight: 680; line-height: 1.35; text-align: center; }
 .price-tag span { display: block; color: #466e61; font-size: 9px; font-weight: 550; }
 .regular-price { min-height: 12px; margin: 7px 21px 0; color: #526d7c; font-size: 10px; }
+.price-options { margin: 7px 21px 0; color: #496675; font-size: 10px; line-height: 1.45; }
+.price-options-title { margin: 0 0 3px; color: #375b6b; font-size: 9px; font-weight: 700; letter-spacing: .35px; text-transform: uppercase; }
+.price-options-list { display: grid; gap: 3px; margin: 0; padding: 0; list-style: none; }
+.price-option { font-variant-numeric: tabular-nums; }
 .chart-section { padding: 15px 19px 0; }
 .chart-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 15px; margin-bottom: 4px; }
 .chart-title { margin: 0; color: #223f52; font-size: 12px; font-weight: 710; }
@@ -145,6 +150,7 @@ h1 { margin: 0; color: var(--ink); font-size: 25px; line-height: 1.2; letter-spa
 .observation-source { margin-top: 2px; color: #687f8c; font-size: 9px; }
 .observation-value { color: #2c4a5c; font-size: 10px; font-weight: 720; font-variant-numeric: tabular-nums; text-align: right; }
 .observation-regular { grid-column: 1 / -1; color: #607787; font-size: 9px; }
+.observation-options { grid-column: 1 / -1; color: #496675; font-size: 9px; line-height: 1.45; font-variant-numeric: tabular-nums; }
 .detail-note { margin: 9px 19px 15px; padding-top: 9px; border-top: 1px solid var(--line-soft); color: #536d7c; font-size: 9px; line-height: 1.5; }
 
 .app-shell.is-collapsed { grid-template-columns: 76px minmax(0, 1fr); }
@@ -164,12 +170,13 @@ h1 { margin: 0; color: var(--ink); font-size: 25px; line-height: 1.2; letter-spa
   .workspace { grid-template-columns: minmax(265px, 300px) minmax(0, 1fr); gap: 12px; }
   .detail-top, .chart-section { padding-right: 14px; padding-left: 14px; }
   .price-summary { margin-right: 14px; margin-left: 14px; }
+  .price-options { margin-right: 14px; margin-left: 14px; }
   .observations-section { margin-right: 14px; margin-left: 14px; }
   .detail-note { margin-right: 14px; margin-left: 14px; }
 }
 @media (max-width: 900px) {
   .workspace { grid-template-columns: minmax(0, 1fr); }
-  .products-panel { min-height: 0; }
+  .products-panel { height: min(480px, calc(100vh - 200px)); min-height: 280px; }
   .product-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-width: 760px) {
@@ -213,6 +220,7 @@ h1 { margin: 0; color: var(--ink); font-size: 25px; line-height: 1.2; letter-spa
   .detail-heading h2 { font-size: 16px; }
   .add-button { gap: 5px; padding: 0 8px; font-size: 10px; }
   .price-summary { margin: 0 13px; padding: 11px; }
+  .price-options { margin-right: 13px; margin-left: 13px; }
   .chart-section { padding-right: 13px; padding-left: 13px; }
   .chart-wrap { min-height: 194px; }
   .chart-svg { height: 190px; }
