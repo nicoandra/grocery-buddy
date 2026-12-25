@@ -348,6 +348,40 @@ function selectMode(document, mode) {
   setChecked(document, "wishlist-mode-convenient", mode === "when_convenient");
 }
 
+test("Product Explorer uses S10 wishlist wording and preserves the stored quantity and mode values", async () => {
+  assert.match(indexHtml, /<label class="field-label" for="desired-quantity">Minimum quantity to buy<\/label>/);
+  assert.match(indexHtml, /<span>Next order<small>Ready immediately; move to the simulated cart only with its separate manual action\.<\/small><\/span>/);
+  assert.match(indexHtml, /<span>When in a deal<small>Waits for any current matching rule, including a qualifying history drop\.<\/small><\/span>/);
+  assert.match(indexHtml, /name="desired_quantity"/);
+  assert.match(indexHtml, /id="wishlist-mode-add-now" type="radio" name="wishlist-mode" value="add_now"/);
+  assert.match(indexHtml, /id="wishlist-mode-convenient" type="radio" name="wishlist-mode" value="when_convenient"/);
+
+  const { document, apis } = await mount();
+  click(document, "wishlist-add");
+  setValue(document, "desired-quantity", 3);
+  selectMode(document, "add_now");
+  click(document, "wishlist-save");
+  await settle();
+  assert.deepEqual(
+    { desired_quantity: apis.currentItem().desired_quantity, mode: apis.currentItem().mode },
+    { desired_quantity: 3, mode: "add_now" },
+  );
+  assert.match(element(document, "wishlist-summary").textContent, /Next order is ready immediately/);
+  assert.match(element(document, "wishlist-summary").textContent, /does not move automatically to the simulated cart/);
+
+  click(document, "wishlist-edit");
+  setValue(document, "desired-quantity", 4);
+  selectMode(document, "when_convenient");
+  click(document, "wishlist-save");
+  await settle();
+  assert.deepEqual(
+    { desired_quantity: apis.currentItem().desired_quantity, mode: apis.currentItem().mode },
+    { desired_quantity: 4, mode: "when_convenient" },
+  );
+  assert.match(element(document, "wishlist-summary").textContent, /When in a deal waits for any current matching rule, including a qualifying history drop/);
+  assert.ok(apis.calls.every(call => !call.pathname.includes("simulated-cart")));
+});
+
 test("Product Explorer explicitly adds, edits, removes, and restores exact-identity rule defaults", async () => {
   const { document, apis } = await mount();
   const panel = document.getElementById("wishlist-panel");
@@ -409,7 +443,7 @@ test("Product Explorer distinguishes add-now from conditional readiness and curr
   click(document, "wishlist-save");
   await settle();
   assert.match(element(document, "wishlist-readiness").textContent, /Ready/);
-  assert.match(element(document, "wishlist-summary").textContent, /Add now/);
+  assert.match(element(document, "wishlist-summary").textContent, /Next order/);
 
   click(document, "wishlist-edit");
   selectMode(document, "when_convenient");

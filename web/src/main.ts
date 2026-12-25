@@ -589,8 +589,8 @@ function populateWishlistEditor(item: WishlistEntryData | null, rules: WishlistR
   historyDropEnabledInput.checked = historyDrop.enabled;
   historyDropInput.value = historyDrop.threshold_percent ?? "8";
   quantityUnit.textContent = item
-    ? `Saved desired quantity: ${item.desired_quantity} · offer quantity is derived separately.`
-    : "Saved quantity remains separate from offer quantity.";
+    ? `Minimum desired units saved to the wishlist: ${item.desired_quantity} · offer quantity is derived separately.`
+    : "Minimum desired units are saved to the wishlist; offer quantity is derived separately.";
   renderOfferPreview();
 }
 
@@ -723,8 +723,8 @@ function renderRuleEvidence(item: WishlistEntryData | null): void {
   if (item?.mode === "when_convenient" && !matches.length) {
     const enabledRules = item.rules.filter(rule => rule.enabled);
     const message = enabledRules.length
-      ? `No enabled rule matched ${observationDescription(item.current_observation_id, activeLatestObservation?.observed_at)}.`
-      : "No rule is enabled; this conditional item stays waiting.";
+      ? `No current rule matched ${observationDescription(item.current_observation_id, activeLatestObservation?.observed_at)}.`
+      : "When in a deal has no enabled rule; it stays waiting.";
     wishlistEvidence.append(textElement("li", "", message));
   }
 }
@@ -777,8 +777,8 @@ function renderWishlist(item: WishlistEntryData | null = activeWishlistItem): vo
     wishlistApiStatus.textContent = "Wishlist save confirmed · readiness and offer evidence need refresh.";
     wishlistReadiness.className = "readiness-waiting";
     wishlistReadiness.textContent = "Readiness needs refresh";
-    wishlistMembership.textContent = `Saved locally · desired quantity ${saved.desired_quantity}`;
-    wishlistSummary.textContent = `Wishlist save confirmed for ${saved.store} / ${saved.product_code} as ${saved.mode === "add_now" ? "Add now" : "Add when convenient"}. Refresh this product before reviewing readiness or changing the item.`;
+    wishlistMembership.textContent = `Saved locally · minimum quantity to buy ${saved.desired_quantity}`;
+    wishlistSummary.textContent = `Wishlist save confirmed for ${saved.store} / ${saved.product_code} as ${saved.mode === "add_now" ? "Next order" : "When in a deal"}. Refresh this product before reviewing readiness or changing the item.`;
     wishlistAddButton.hidden = true;
     wishlistEditButton.hidden = true;
     wishlistRemoveButton.hidden = true;
@@ -797,7 +797,7 @@ function renderWishlist(item: WishlistEntryData | null = activeWishlistItem): vo
     wishlistApiStatus.textContent = "Offer batch confirmed · readiness and current/historical status need refresh.";
     wishlistReadiness.className = "readiness-waiting";
     wishlistReadiness.textContent = "Readiness needs refresh";
-    wishlistMembership.textContent = `Saved locally · desired quantity ${item.desired_quantity}`;
+    wishlistMembership.textContent = `Saved locally · minimum quantity to buy ${item.desired_quantity}`;
     wishlistSummary.textContent = `Offer batch #${confirmedOfferBatch.batch_id} is saved for ${item.store} / ${item.product_code} against observation #${confirmedOfferBatch.observation_id}. Refresh before reviewing readiness or submitting another offer.`;
     wishlistAddButton.hidden = true;
     wishlistEditButton.hidden = true;
@@ -833,17 +833,17 @@ function renderWishlist(item: WishlistEntryData | null = activeWishlistItem): vo
 
   const matchCount = item.readiness.matching_rules.length;
   wishlistReadiness.textContent = item.mode === "add_now"
-    ? "Ready · Add now"
+    ? "Ready · Next order"
     : item.readiness.ready
-      ? `Ready · ${matchCount} matching rule${matchCount === 1 ? "" : "s"}`
-      : "Waiting · no rule matched";
-  wishlistMembership.textContent = `Saved locally · desired quantity ${item.desired_quantity}`;
+      ? `Ready · When in a deal · ${matchCount} current matching rule${matchCount === 1 ? "" : "s"}`
+      : "Waiting · When in a deal · no current rule matched";
+  wishlistMembership.textContent = `Saved locally · minimum quantity to buy ${item.desired_quantity}`;
   wishlistSummary.textContent = item.mode === "add_now"
-    ? `Add now is ready immediately. Saved desired quantity: ${item.desired_quantity}.`
-    : `Add when convenient waits until any enabled rule matches. Saved desired quantity: ${item.desired_quantity}. The three rules are evaluated independently with OR semantics.`;
+    ? `Next order is ready immediately and does not move automatically to the simulated cart; a separate manual action is required. Minimum quantity to buy: ${item.desired_quantity}.`
+    : `When in a deal waits for any current matching rule, including a qualifying history drop. Minimum quantity to buy: ${item.desired_quantity}. The three rules are evaluated independently with OR semantics.`;
   if (item.mode === "add_now") {
     wishlistAlert.hidden = false;
-    wishlistAlert.textContent = `Local ready alert · Add now is immediately ready for ${observationDescription(item.current_observation_id, activeLatestObservation?.observed_at)}; no rule match is required.`;
+    wishlistAlert.textContent = `Local ready alert · Next order is immediately ready for ${observationDescription(item.current_observation_id, activeLatestObservation?.observed_at)}; no rule match is required and it does not move automatically to the simulated cart.`;
   } else if (matchCount) {
     wishlistAlert.hidden = false;
     wishlistAlert.textContent = `Local ready alert · matched ${item.readiness.matching_rules.map(match => ruleLabel(match.rule.method)).join(", ")} for ${observationDescription(item.readiness.matching_rules[0].observation_id, item.readiness.matching_rules[0].observed_at)}.`;
@@ -1025,7 +1025,7 @@ function renderOfferPreview(): void {
   const minimum = Number(offerMinimumInput.value);
   if (!Number.isSafeInteger(desiredQuantity) || desiredQuantity < 1
     || !Number.isSafeInteger(minimum) || minimum < 1) {
-    offerPreview.textContent = "Before save · enter a positive whole desired quantity and offer minimum.";
+    offerPreview.textContent = "Before save · enter a positive whole minimum quantity to buy and offer minimum.";
     return;
   }
   const quantity = intendedQuantity(desiredQuantity, minimum);

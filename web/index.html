@@ -158,7 +158,7 @@
                 <div><dt>Monitor favorite</dt><dd id="monitor-favorite">Read-only monitor membership</dd></div>
                 <div><dt>Wishlist membership</dt><dd id="wishlist-membership">Not saved</dd></div>
               </dl>
-              <p class="independence-note">Wishlist add, edit, and remove actions never change monitor source membership. “Add now” is immediately ready; “Add when convenient” waits until any enabled rule matches.</p>
+              <p class="independence-note">Wishlist add, edit, and remove actions never change monitor source membership. “Next order” is ready immediately but still needs a separate manual simulated-cart action; “When in a deal” waits for any current matching rule, including a history drop.</p>
               <p class="wishlist-api-status" id="wishlist-api-status" role="status" aria-live="polite">Connecting to the local wishlist API…</p>
               <p class="wishlist-write-error" id="wishlist-write-error" role="alert" hidden></p>
 
@@ -172,13 +172,13 @@
                 <div class="wishlist-editor-grid">
                   <fieldset>
                     <legend>Saved intent</legend>
-                    <label class="field-label" for="desired-quantity">Desired quantity</label>
+                    <label class="field-label" for="desired-quantity">Minimum quantity to buy</label>
                     <input id="desired-quantity" name="desired_quantity" type="number" min="1" step="1" value="1">
-                    <span class="quantity-unit" id="quantity-unit">Saved quantity remains separate from offer quantity.</span>
+                    <span class="quantity-unit" id="quantity-unit">Minimum desired units saved to the wishlist; offer quantity is derived separately.</span>
                     <fieldset class="mode-options">
-                      <legend>Mode</legend>
-                      <label class="mode-choice"><input id="wishlist-mode-add-now" type="radio" name="wishlist-mode" value="add_now"><span>Add now<small>Ready immediately.</small></span></label>
-                      <label class="mode-choice"><input id="wishlist-mode-convenient" type="radio" name="wishlist-mode" value="when_convenient" checked><span>Add when convenient<small>Ready after any enabled rule matches.</small></span></label>
+                      <legend>Order</legend>
+                      <label class="mode-choice"><input id="wishlist-mode-add-now" type="radio" name="wishlist-mode" value="add_now"><span>Next order<small>Ready immediately; move to the simulated cart only with its separate manual action.</small></span></label>
+                      <label class="mode-choice"><input id="wishlist-mode-convenient" type="radio" name="wishlist-mode" value="when_convenient" checked><span>When in a deal<small>Waits for any current matching rule, including a qualifying history drop.</small></span></label>
                     </fieldset>
                   </fieldset>
                   <fieldset class="rule-list">
