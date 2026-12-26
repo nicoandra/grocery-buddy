@@ -1,7 +1,7 @@
 import {
   bindNavigationToggle,
   bindProductSearch,
-  buildChartSegments,
+  buildChartPriceSeries,
   filterProducts,
   formatListingPrice,
   formatObservedAt,
@@ -9,6 +9,7 @@ import {
   parseHistory,
   setChartVisibility,
   parseProducts,
+  type ChartPriceSeries,
   type PriceObservation,
   type Product,
 } from "./explorer.js";
@@ -221,6 +222,7 @@ const selectedRegular = byId<HTMLParagraphElement>("selected-regular");
 const selectedOptions = byId<HTMLDivElement>("selected-options");
 const historyCount = byId<HTMLSpanElement>("history-count");
 const chart = byId<SVGSVGElement>("price-chart");
+const chartLegend = byId<HTMLUListElement>("chart-legend");
 const chartEmpty = byId<HTMLParagraphElement>("chart-empty");
 const observationList = byId<HTMLDivElement>("observation-list");
 const wishlistReadiness = byId<HTMLSpanElement>("wishlist-readiness");
@@ -388,7 +390,7 @@ function renderPriceOptions(observation: PriceObservation | null): void {
   const list = document.createElement("ul");
   list.className = "price-options-list";
   for (const option of options) {
-    list.append(textElement("li", "price-option", formatPriceOption(option, observation?.currency ?? null)));
+    list.append(textElement("li", "price-option", formatPriceOption(option, observation?.currency ?? null, options)));
   }
   selectedOptions.append(heading, list);
 }
@@ -441,23 +443,32 @@ function chartDate(timestamp: number): string {
 
 function showChartMessage(message: string): void {
   chart.replaceChildren();
+  chartLegend.replaceChildren();
   setChartVisibility(chart, false);
   chartEmpty.textContent = message;
   chartEmpty.hidden = false;
 }
 
+const chartColors = ["#39867f", "#327aa5", "#8b6cab", "#b47138", "#5375a5"];
+
+function renderChartLegend(series: readonly ChartPriceSeries[]): void {
+  chartLegend.replaceChildren();
+  series.forEach((item, index) => {
+    const entry = document.createElement("li");
+    const swatch = textElement("span", "chart-legend-swatch", "");
+    swatch.setAttribute("aria-hidden", "true");
+    swatch.style.backgroundColor = chartColors[index % chartColors.length];
+    entry.append(swatch, textElement("span", "chart-legend-label", item.label));
+    chartLegend.append(entry);
+  });
+}
+
 function renderChart(product: Product, history: readonly PriceObservation[]): void {
-  if (history.some(observation => (observation.price_options ?? []).some(option => option.min_quantity > 1))) {
-    showChartMessage(
-      "Explicit multi-unit offer totals are shown in the observation list; this mixed-basis history is not plotted as a comparable single-unit price.",
-    );
-    return;
-  }
-  const segments = buildChartSegments(history);
-  const points = segments.flat();
+  const series = buildChartPriceSeries(history);
+  const points = series.flatMap(item => item.segments.flat());
   if (!points.length) {
     showChartMessage(history.length
-      ? "No captured observations have a current listing price to plot."
+      ? "No captured listing prices or explicit price options are available to plot."
       : "No price observations are recorded for this product.");
     return;
   }
@@ -488,21 +499,16 @@ function renderChart(product: Product, history: readonly PriceObservation[]): vo
     ? (left + right) / 2
     : left + (timestamp - firstTime) / (lastTime - firstTime) * (right - left);
   const y = (priceMinor: number): number => bottom - (priceMinor - minPrice) / (maxPrice - minPrice) * (bottom - top);
-  const latestObservation = history.at(-1);
-  const latestCanBeHighlighted = Boolean(
-    latestObservation
-    && latestObservation.current_price_minor !== null
-    && Number.isFinite(Date.parse(latestObservation.observed_at)),
-  );
+  const latestPoint = series.find(item => item.kind === "listing")?.segments.flat().at(-1);
 
   chart.replaceChildren();
   setChartVisibility(chart, true);
-  chart.setAttribute("aria-label", `${product.name} observed listing price history`);
+  renderChartLegend(series);
+  chart.setAttribute("aria-label", `${product.name} observed listing and offer prices`);
   const title = svgElement("title", { id: "chart-title" });
-  title.textContent = `${product.name} observed listing prices`;
+  title.textContent = `${product.name} observed listing and offer prices`;
   const description = svgElement("desc", { id: "chart-description" });
-  const missingCount = history.length - points.length;
-  description.textContent = `${points.length} actual listing-price observations are plotted${missingCount ? `; ${missingCount} observation${missingCount === 1 ? "" : "s"} without a usable current price or time are omitted` : ""}. These are captured listings, not prices paid.`;
+  description.textContent = `${points.length} price points are plotted across ${series.map(item => item.label).join(", ")}. Listing totals, offer totals, calculated per-unit prices, and explicit unit bases are separate labelled series.`;
   chart.append(title, description);
 
   for (let tick = 0; tick <= 4; tick++) {
@@ -526,30 +532,34 @@ function renderChart(product: Product, history: readonly PriceObservation[]): vo
     chart.append(lastLabel);
   }
 
-  for (const segment of segments) {
-    if (segment.length < 2) continue;
-    const path = segment.map((point, index) => `${index === 0 ? "M" : "L"}${x(point.timestamp).toFixed(2)} ${y(point.priceMinor).toFixed(2)}`).join(" ");
-    chart.append(svgElement("path", { class: "chart-line", d: path }));
-  }
-
-  const latestPoint = latestCanBeHighlighted ? points.at(-1) : undefined;
-  points.forEach(point => {
-    const circle = svgElement("circle", {
-      class: point === latestPoint ? "chart-point latest" : "chart-point",
-      cx: x(point.timestamp),
-      cy: y(point.priceMinor),
-      r: point === latestPoint ? 4.5 : 3.2,
-    });
-    const tooltip = svgElement("title", {});
-    tooltip.textContent = `${formatObservedAt(point.observedAt)}: ${formatListingPrice(point.priceMinor, point.currency)}`;
-    circle.append(tooltip);
-    chart.append(circle);
+  series.forEach((item, seriesIndex) => {
+    const color = chartColors[seriesIndex % chartColors.length];
+    for (const segment of item.segments) {
+      if (segment.length < 2) continue;
+      const path = segment.map((point, index) => `${index === 0 ? "M" : "L"}${x(point.timestamp).toFixed(2)} ${y(point.priceMinor).toFixed(2)}`).join(" ");
+      const line = svgElement("path", { class: "chart-line", d: path });
+      line.style.stroke = color;
+      if (item.kind === "offer-total" || item.kind === "option-total") line.setAttribute("stroke-dasharray", "5 4");
+      chart.append(line);
+    }
+    for (const point of item.segments.flat()) {
+      const isLatestListing = item.kind === "listing" && point === latestPoint;
+      const circle = svgElement("circle", {
+        class: isLatestListing ? "chart-point latest" : "chart-point",
+        cx: x(point.timestamp),
+        cy: y(point.priceMinor),
+        r: isLatestListing ? 4.5 : 3.2,
+      });
+      circle.style.stroke = isLatestListing ? "#fff" : color;
+      const tooltip = svgElement("title", {});
+      tooltip.textContent = `${item.label} · ${formatObservedAt(point.observedAt)}: ${formatListingPrice(point.priceMinor, point.currency)}`;
+      circle.append(tooltip);
+      chart.append(circle);
+    }
   });
 
-  chartEmpty.textContent = currency
-    ? `Amounts shown in ${currency}; missing prices are not estimated or connected.`
-    : "Currency was not supplied; plotted amounts have no assumed currency. Missing prices are not estimated or connected.";
-  chartEmpty.hidden = false;
+  chartEmpty.textContent = "";
+  chartEmpty.hidden = true;
 }
 
 function renderHistory(product: Product, history: PriceObservation[]): void {
@@ -585,7 +595,11 @@ function renderHistory(product: Product, history: PriceObservation[]): void {
       row.append(textElement(
         "div",
         "observation-options",
-        (observation.price_options ?? []).map(option => formatPriceOption(option, observation.currency)).join("; "),
+        (observation.price_options ?? []).map(option => formatPriceOption(
+          option,
+          observation.currency,
+          observation.price_options ?? [],
+        )).join("; "),
       ));
     } else {
       row.append(textElement("div", "observation-options", "Basis unknown / unnormalized"));

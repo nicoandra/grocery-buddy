@@ -120,15 +120,16 @@
               <div class="chart-head">
                 <div>
                   <h3 class="chart-title" id="history-title">Observed price history</h3>
-                  <p class="chart-subtitle">Captured listing amounts over time · no unit-price normalization</p>
+                  <p class="chart-subtitle">Listing prices, offer totals, calculated per-unit offers, and explicit unit bases · separate labelled series</p>
                 </div>
                 <span class="history-count" id="history-count" aria-live="polite"></span>
               </div>
               <div class="chart-wrap">
                 <svg class="chart-svg" id="price-chart" viewBox="0 0 720 240" role="img" aria-labelledby="chart-title chart-description" hidden>
-                  <title id="chart-title">Product listing price history</title>
+                  <title id="chart-title">Product listing and offer price history</title>
                   <desc id="chart-description">The chart will appear after a product is selected.</desc>
                 </svg>
+                <ul id="chart-legend" class="chart-legend" aria-label="Chart price series"></ul>
                 <p id="chart-empty" class="chart-empty" role="status" aria-live="polite">Select a product to view its listing history.</p>
               </div>
             </section>
@@ -142,7 +143,7 @@
                 <p class="loading-message">No product selected.</p>
               </div>
             </section>
-            <p class="detail-note">Each point is a captured storefront listing for the selected product, not a purchase or checkout record. No unit-price comparisons are made.</p>
+            <p class="detail-note">Chart points are captured monitor listings, explicit offer totals, calculated per-unit offers, or explicit unit bases—not prices paid or checkout records.</p>
 
             <section class="wishlist-section" id="wishlist-panel" aria-labelledby="wishlist-title">
               <div class="wishlist-heading">

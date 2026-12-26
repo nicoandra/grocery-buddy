@@ -120,26 +120,30 @@ h1 { margin: 0; color: var(--ink); font-size: 25px; line-height: 1.2; letter-spa
 .price-tag { max-width: 180px; padding: 7px 9px; border: 1px solid #d8e8e4; border-radius: 8px; color: #326854; background: #eff8f4; font-size: 10px; font-weight: 680; line-height: 1.35; text-align: center; }
 .price-tag span { display: block; color: #466e61; font-size: 9px; font-weight: 550; }
 .regular-price { min-height: 12px; margin: 7px 21px 0; color: #526d7c; font-size: 10px; }
-.price-options { margin: 7px 21px 0; color: #496675; font-size: 10px; line-height: 1.45; }
-.price-options-title { margin: 0 0 3px; color: #375b6b; font-size: 9px; font-weight: 700; letter-spacing: .35px; text-transform: uppercase; }
+.price-options { margin: 7px 21px 0; color: #496675; font-size: 12px; line-height: 1.45; }
+.price-options-title { margin: 0 0 3px; color: #375b6b; font-size: 11px; font-weight: 700; letter-spacing: .35px; text-transform: uppercase; }
 .price-options-list { display: grid; gap: 3px; margin: 0; padding: 0; list-style: none; }
 .price-option { font-variant-numeric: tabular-nums; }
 .chart-section { padding: 15px 19px 0; }
 .chart-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 15px; margin-bottom: 4px; }
 .chart-title { margin: 0; color: #223f52; font-size: 12px; font-weight: 710; }
-.chart-subtitle { margin: 3px 0 0; color: #607787; font-size: 10px; line-height: 1.4; }
-.history-count { flex: 0 0 auto; padding-top: 1px; color: #607787; font-size: 10px; white-space: nowrap; }
+.chart-subtitle { margin: 3px 0 0; color: #607787; font-size: 12px; line-height: 1.4; }
+.history-count { flex: 0 0 auto; padding-top: 1px; color: #607787; font-size: 12px; white-space: nowrap; }
 .chart-wrap { width: 100%; min-height: 220px; }
 .chart-svg { display: block; width: 100%; height: 218px; overflow: visible; }
 .chart-svg[hidden] { display: none; }
-.chart-svg text { font-family: inherit; font-size: 9px; fill: #597483; font-variant-numeric: tabular-nums; }
+.chart-svg text { font-family: inherit; font-size: 12px; fill: #597483; font-variant-numeric: tabular-nums; }
 .chart-grid { stroke: #e7eef1; stroke-width: 1; }
 .chart-axis { stroke: #cfdce2; stroke-width: 1; }
 .chart-line { fill: none; stroke: #3b8a83; stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; }
 .chart-point { fill: #fff; stroke: #39867f; stroke-width: 2; }
 .chart-point.latest { fill: #2f806b; stroke: #fff; stroke-width: 2.5; }
-.chart-empty { margin: 0; padding: 7px 12px 0; color: #536d7c; font-size: 10px; line-height: 1.45; text-align: center; }
-.chart-svg[hidden] + .chart-empty { min-height: 210px; display: grid; place-items: center; padding: 35px 16px; font-size: 11px; }
+.chart-legend { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: -3px 0 4px; padding: 0 6px; list-style: none; }
+.chart-legend li { min-width: 0; display: inline-flex; align-items: center; gap: 5px; color: #526d7c; font-size: 12px; line-height: 1.4; }
+.chart-legend-swatch { width: 15px; height: 3px; flex: 0 0 15px; border-radius: 2px; }
+.chart-legend-label { overflow-wrap: anywhere; }
+.chart-empty { margin: 0; padding: 7px 12px 0; color: #536d7c; font-size: 12px; line-height: 1.45; text-align: center; }
+.chart-svg[hidden] ~ .chart-empty { min-height: 210px; display: grid; place-items: center; padding: 35px 16px; font-size: 11px; }
 .observations-section { margin: 1px 19px 0; border-top: 1px solid var(--line-soft); }
 .observation-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 0 7px; }
 .observation-head h3 { margin: 0; color: #344f61; font-size: 10px; font-weight: 720; }
@@ -150,8 +154,8 @@ h1 { margin: 0; color: var(--ink); font-size: 25px; line-height: 1.2; letter-spa
 .observation-source { margin-top: 2px; color: #687f8c; font-size: 9px; }
 .observation-value { color: #2c4a5c; font-size: 10px; font-weight: 720; font-variant-numeric: tabular-nums; text-align: right; }
 .observation-regular { grid-column: 1 / -1; color: #607787; font-size: 9px; }
-.observation-options { grid-column: 1 / -1; color: #496675; font-size: 9px; line-height: 1.45; font-variant-numeric: tabular-nums; }
-.detail-note { margin: 9px 19px 15px; padding-top: 9px; border-top: 1px solid var(--line-soft); color: #536d7c; font-size: 9px; line-height: 1.5; }
+.observation-options { grid-column: 1 / -1; color: #496675; font-size: 11px; line-height: 1.45; font-variant-numeric: tabular-nums; }
+.detail-note { margin: 9px 19px 15px; padding-top: 9px; border-top: 1px solid var(--line-soft); color: #536d7c; font-size: 12px; line-height: 1.5; }
 
 .app-shell.is-collapsed { grid-template-columns: 76px minmax(0, 1fr); }
 .is-collapsed .sidebar { padding-right: 10px; padding-left: 10px; }
@@ -224,7 +228,7 @@ h1 { margin: 0; color: var(--ink); font-size: 25px; line-height: 1.2; letter-spa
   .chart-section { padding-right: 13px; padding-left: 13px; }
   .chart-wrap { min-height: 194px; }
   .chart-svg { height: 190px; }
-  .chart-svg[hidden] + .chart-empty { min-height: 184px; }
+  .chart-svg[hidden] ~ .chart-empty { min-height: 184px; }
   .observations-section { margin-right: 13px; margin-left: 13px; }
   .detail-note { margin-right: 13px; margin-left: 13px; }
 }

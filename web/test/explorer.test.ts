@@ -28,7 +28,7 @@ test("listing prices use observed integer cents and keep missing prices unavaila
   assert.equal(formatListingPrice(null, "CAD"), "Price unavailable");
 });
 
-test("price options keep explicit multi-buy totals and never infer per-item prices", () => {
+test("price options label calculated per-unit offers separately from explicit unit bases", () => {
   const [product] = parseProducts({
     products: [{
       product_code: "029145081064",
@@ -61,12 +61,15 @@ test("price options keep explicit multi-buy totals and never infer per-item pric
   });
   const options = product.latest_price?.price_options ?? [];
 
-  assert.equal(formatPriceOption(options[0], "CAD"), "Min. buy 2 units: CAD $10.58 total offer");
+  assert.equal(
+    formatPriceOption(options[0], "CAD"),
+    "Min. buy 2 units: CAD $10.58 total offer · Calculated per unit: CAD $5.29 (total ÷ 2)",
+  );
   assert.equal(
     formatPriceOption(options[1], "CAD"),
-    "Min. buy 2 units: CAD $10.58 total offer · CAD $1.06 / 100 g",
+    "Min. buy 2 units: CAD $10.58 total offer · Calculated per unit: CAD $5.29 (total ÷ 2) · Explicit unit basis: CAD $1.06 / 100 g",
   );
-  assert.doesNotMatch(formatPriceOption(options[0], "CAD"), /per item|\/ unit|unit price/i);
+  assert.doesNotMatch(formatPriceOption(options[0], "CAD"), /Explicit unit basis/);
 });
 
 test("price chart segments preserve observations and leave gaps for missing prices", () => {
@@ -89,6 +92,122 @@ test("price chart segments preserve observations and leave gaps for missing pric
       "2025-03-03T10:00:00Z",
       "2025-03-04T10:00:00Z",
     ],
+  );
+});
+
+test("chart series retain every listing, option total, calculated offer unit, and explicit unit basis", () => {
+  const buildPriceSeries = (explorer as unknown as {
+    buildChartPriceSeries?: (history: readonly ReturnType<typeof observation>[]) => {
+      kind: string;
+      label: string;
+      segments: { observedAt: string; priceMinor: number }[][];
+    }[];
+  }).buildChartPriceSeries;
+  assert.equal(typeof buildPriceSeries, "function", "all listing and option series are exposed for the chart");
+  if (!buildPriceSeries) return;
+
+  const single = {
+    total_price: 5.99,
+    min_quantity: 1,
+    unit_price: null,
+    unit_price_basis: null,
+    expires_at: null,
+  };
+  const firstOffer = {
+    total_price: 10.58,
+    min_quantity: 2,
+    unit_price: 1.06,
+    unit_price_basis: { quantity: 100, unit: "g" },
+    expires_at: null,
+  };
+  const secondOffer = {
+    total_price: 12,
+    min_quantity: 2,
+    unit_price: 1.2,
+    unit_price_basis: { quantity: 100, unit: "g" },
+    expires_at: null,
+  };
+  const history = [
+    { ...observation("2025-03-01T10:00:00Z", 599), price_options: [single, firstOffer, secondOffer] },
+    { ...observation("2025-03-02T10:00:00Z", 1058), price_options: [single, firstOffer] },
+  ];
+
+  const series = buildPriceSeries(history);
+  const listed = series.find(item => item.kind === "listing");
+  const optionTotal = series.find(item => item.kind === "option-total");
+  const offers = series.filter(item => item.kind === "offer-total");
+  const perUnit = series.filter(item => item.kind === "offer-per-item");
+  const explicitBasis = series.filter(item => item.kind === "explicit-unit-basis");
+
+  assert.deepEqual(listed?.segments.flat().map(point => point.priceMinor), [599, 1058]);
+  assert.deepEqual(optionTotal?.segments.flat().map(point => point.priceMinor), [599, 599]);
+  assert.deepEqual(optionTotal?.segments.flat().map(point => point.observedAt), [
+    "2025-03-01T10:00:00Z",
+    "2025-03-02T10:00:00Z",
+  ]);
+  assert.equal(offers.length, 2, "same-quantity offers remain separate series");
+  assert.deepEqual(offers.map(item => item.segments.flat().map(point => point.priceMinor)), [[1058, 1058], [1200]]);
+  assert.deepEqual(perUnit.map(item => item.segments.flat().map(point => point.priceMinor)), [[529, 529], [600]]);
+  assert.deepEqual(explicitBasis.map(item => item.segments.flat().map(point => point.priceMinor)), [[106, 106], [120]]);
+  assert.match(offers[0].label, /Min\. buy 2.*100 g.*option 1/);
+  assert.match(offers[1].label, /Min\. buy 2.*100 g.*option 2/);
+  assert.deepEqual(offers[1].segments.flat().map(point => point.observedAt), ["2025-03-01T10:00:00Z"]);
+});
+
+test("every explicit option total stays plotted even when it matches the listing", () => {
+  const buildPriceSeries = (explorer as unknown as {
+    buildChartPriceSeries?: (history: readonly ReturnType<typeof observation>[]) => {
+      kind: string;
+      segments: { priceMinor: number }[][];
+    }[];
+  }).buildChartPriceSeries;
+  assert.equal(typeof buildPriceSeries, "function");
+  if (!buildPriceSeries) return;
+
+  const matchingSingle = {
+    total_price: 10.58,
+    min_quantity: 1,
+    unit_price: null,
+    unit_price_basis: null,
+    expires_at: null,
+  };
+  const matchingOffer = {
+    total_price: 10.58,
+    min_quantity: 2,
+    unit_price: 1.06,
+    unit_price_basis: { quantity: 100, unit: "g" },
+    expires_at: null,
+  };
+  const distinctOffer = {
+    total_price: 11.58,
+    min_quantity: 2,
+    unit_price: 1.16,
+    unit_price_basis: { quantity: 100, unit: "g" },
+    expires_at: null,
+  };
+  const series = buildPriceSeries([{
+    ...observation("2025-04-01T10:00:00Z", 1058),
+    price_options: [matchingSingle, matchingOffer, distinctOffer],
+  }]);
+
+  assert.deepEqual(series.find(item => item.kind === "listing")?.segments.flat().map(point => point.priceMinor), [1058]);
+  assert.deepEqual(
+    series.filter(item => item.kind === "option-total").map(item => item.segments.flat().map(point => point.priceMinor)),
+    [[1058]],
+    "the explicit one-unit option remains a separate plotted value",
+  );
+  assert.deepEqual(
+    series.filter(item => item.kind === "offer-total").map(item => item.segments.flat().map(point => point.priceMinor)),
+    [[1058], [1158]],
+    "both multi-buy totals remain plotted, including one equal to the listing",
+  );
+  assert.deepEqual(
+    series.filter(item => item.kind === "offer-per-item").map(item => item.segments.flat().map(point => point.priceMinor)),
+    [[529], [579]],
+  );
+  assert.deepEqual(
+    series.filter(item => item.kind === "explicit-unit-basis").map(item => item.segments.flat().map(point => point.priceMinor)),
+    [[106], [116]],
   );
 });
 

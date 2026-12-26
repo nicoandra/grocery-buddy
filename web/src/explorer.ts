@@ -33,6 +33,12 @@ export type ChartPoint = {
   currency: string | null;
 };
 
+export type ChartPriceSeries = {
+  kind: "listing" | "option-total" | "offer-total" | "offer-per-item" | "explicit-unit-basis";
+  label: string;
+  segments: ChartPoint[][];
+};
+
 export type NavigationShell = {
   classList: { toggle(className: string): boolean };
 };
@@ -230,7 +236,11 @@ function priceToMinor(price: number): number | null {
   return Number.isSafeInteger(minor) ? minor : null;
 }
 
-export function formatPriceOption(option: PriceOption, currency: string | null): string {
+export function formatPriceOption(
+  option: PriceOption,
+  currency: string | null,
+  options: readonly PriceOption[] = [],
+): string {
   const totalMinor = priceToMinor(option.total_price);
   const totalLabel = totalMinor === null
     ? "Price unavailable"
@@ -238,15 +248,52 @@ export function formatPriceOption(option: PriceOption, currency: string | null):
   const unitLabel = option.min_quantity === 1 ? "unit" : "units";
   const offerLabel = option.min_quantity > 1 ? " total offer" : "";
   let formatted = `Min. buy ${option.min_quantity} ${unitLabel}: ${totalLabel}${offerLabel}`;
+  if (option.min_quantity > 1 && totalMinor !== null) {
+    const perUnitMinor = priceToMinor(option.total_price / option.min_quantity);
+    if (perUnitMinor !== null) {
+      formatted += ` · Calculated per unit: ${formatListingPrice(perUnitMinor, currency)} (total ÷ ${option.min_quantity})`;
+    }
+  }
   if (option.unit_price !== null && option.unit_price_basis !== null) {
     const unitPriceMinor = priceToMinor(option.unit_price);
     const unitPriceLabel = unitPriceMinor === null
       ? "Price unavailable"
       : formatListingPrice(unitPriceMinor, currency);
-    formatted += ` · ${unitPriceLabel} / ${option.unit_price_basis.quantity} ${option.unit_price_basis.unit}`;
+    formatted += ` · Explicit unit basis: ${unitPriceLabel} / ${option.unit_price_basis.quantity} ${option.unit_price_basis.unit}`;
   }
+  const comparison = formatPriceOptionComparison(option, options, currency);
+  if (comparison) formatted += ` · ${comparison}`;
   if (option.expires_at !== null) formatted += ` · expires ${option.expires_at}`;
   return formatted;
+}
+
+function formatPriceOptionComparison(
+  option: PriceOption,
+  options: readonly PriceOption[],
+  currency: string | null,
+): string | null {
+  if (option.min_quantity <= 1) return null;
+  const singleUnits = options.filter(candidate => candidate.min_quantity === 1);
+  if (singleUnits.length !== 1) return null;
+
+  const singleUnitMinor = priceToMinor(singleUnits[0].total_price);
+  const offerMinor = priceToMinor(option.total_price);
+  if (singleUnitMinor === null || offerMinor === null) return null;
+
+  const baselineMinor = singleUnitMinor * option.min_quantity;
+  if (!Number.isSafeInteger(baselineMinor) || baselineMinor <= 0) return null;
+  const differenceMinor = baselineMinor - offerMinor;
+  if (!Number.isSafeInteger(differenceMinor)) return null;
+
+  const baseline = `${option.min_quantity} × ${formatListingPrice(singleUnitMinor, currency)}`;
+  const percentage = `${(Math.abs(differenceMinor) / baselineMinor * 100).toFixed(2)}%`;
+  if (differenceMinor > 0) {
+    return `Calculated savings: ${formatListingPrice(differenceMinor, currency)} (${percentage}) vs. ${baseline}`;
+  }
+  if (differenceMinor < 0) {
+    return `Calculated cost: ${formatListingPrice(-differenceMinor, currency)} (${percentage}) above ${baseline}`;
+  }
+  return `Calculated savings: ${formatListingPrice(0, currency)} (0.00%) vs. ${baseline}`;
 }
 
 export function buildChartSegments(history: readonly PriceObservation[]): ChartPoint[][] {
@@ -272,6 +319,108 @@ export function buildChartSegments(history: readonly PriceObservation[]): ChartP
 
   if (current.length) segments.push(current);
   return segments;
+}
+
+export function buildChartPriceSeries(history: readonly PriceObservation[]): ChartPriceSeries[] {
+  const series: ChartPriceSeries[] = [];
+  const listingSegments = buildChartSegments(history);
+  if (listingSegments.length) series.push({ kind: "listing", label: "Current listed price", segments: listingSegments });
+
+  const optionBaseKey = (option: PriceOption): string => JSON.stringify([
+    option.min_quantity,
+    option.unit_price_basis?.quantity ?? null,
+    option.unit_price_basis?.unit ?? null,
+  ]);
+  const optionSlots = new Map<string, {
+    baseKey: string;
+    minQuantity: number;
+    unitPriceBasis: PriceOption["unit_price_basis"];
+    occurrence: number;
+  }>();
+  const maximumOccurrences = new Map<string, number>();
+  for (const observation of history) {
+    const occurrences = new Map<string, number>();
+    for (const option of observation.price_options ?? []) {
+      const baseKey = optionBaseKey(option);
+      const occurrence = occurrences.get(baseKey) ?? 0;
+      occurrences.set(baseKey, occurrence + 1);
+      const key = JSON.stringify([baseKey, occurrence]);
+      if (!optionSlots.has(key)) {
+        optionSlots.set(key, {
+          baseKey,
+          minQuantity: option.min_quantity,
+          unitPriceBasis: option.unit_price_basis,
+          occurrence,
+        });
+      }
+    }
+    for (const [baseKey, count] of occurrences) {
+      maximumOccurrences.set(baseKey, Math.max(maximumOccurrences.get(baseKey) ?? 0, count));
+    }
+  }
+
+  for (const slot of optionSlots.values()) {
+    const unitLabel = slot.minQuantity === 1 ? "unit" : "units";
+    const quantityLabel = `Min. buy ${slot.minQuantity} ${unitLabel}`;
+    const basisLabel = slot.unitPriceBasis
+      ? ` · explicit unit basis ${slot.unitPriceBasis.quantity} ${slot.unitPriceBasis.unit}`
+      : "";
+    const optionLabel = (maximumOccurrences.get(slot.baseKey) ?? 0) > 1
+      ? ` · option ${slot.occurrence + 1}`
+      : "";
+    const matchingOption = (observation: PriceObservation): PriceOption | undefined =>
+      (observation.price_options ?? [])
+        .filter(option => optionBaseKey(option) === slot.baseKey)[slot.occurrence];
+    const optionSegments = (
+      priceFor: (option: PriceOption) => number | null,
+    ): ChartPoint[][] => {
+      const segments: ChartPoint[][] = [];
+      let current: ChartPoint[] = [];
+      const finish = (): void => {
+        if (current.length) segments.push(current);
+        current = [];
+      };
+      for (const observation of history) {
+        const timestamp = Date.parse(observation.observed_at);
+        const option = matchingOption(observation);
+        const price = option ? priceFor(option) : null;
+        const priceMinor = price === null ? null : priceToMinor(price);
+        if (priceMinor === null || !Number.isFinite(timestamp)) {
+          finish();
+          continue;
+        }
+        current.push({ observedAt: observation.observed_at, timestamp, priceMinor, currency: observation.currency });
+      }
+      finish();
+      return segments;
+    };
+    const totalKind = slot.minQuantity === 1 ? "option-total" : "offer-total";
+    const totalLabel = `${slot.minQuantity === 1 ? "Option total" : "Offer total"} · ${quantityLabel}${basisLabel}${optionLabel}`;
+    const totalSegments = optionSegments(option => option.total_price);
+    if (totalSegments.length) series.push({ kind: totalKind, label: totalLabel, segments: totalSegments });
+
+    if (slot.minQuantity > 1) {
+      const perUnitSegments = optionSegments(option => option.total_price / option.min_quantity);
+      if (perUnitSegments.length) {
+        series.push({
+          kind: "offer-per-item",
+          label: `Calculated offer price / unit · ${quantityLabel}${basisLabel}${optionLabel}`,
+          segments: perUnitSegments,
+        });
+      }
+    }
+    if (slot.unitPriceBasis) {
+      const basisSegments = optionSegments(option => option.unit_price);
+      if (basisSegments.length) {
+        series.push({
+          kind: "explicit-unit-basis",
+          label: `Explicit unit basis · ${slot.unitPriceBasis.quantity} ${slot.unitPriceBasis.unit} · ${quantityLabel}${optionLabel}`,
+          segments: basisSegments,
+        });
+      }
+    }
+  }
+  return series;
 }
 
 export function formatObservedAt(value: string): string {
