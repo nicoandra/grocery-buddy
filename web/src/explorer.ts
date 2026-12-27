@@ -24,6 +24,7 @@ export type Product = {
   first_seen_at: string | null;
   last_seen_at: string | null;
   latest_price: PriceObservation | null;
+  isOffer?: boolean;
 };
 
 export type ChartPoint = {
@@ -34,7 +35,7 @@ export type ChartPoint = {
 };
 
 export type ChartPriceSeries = {
-  kind: "listing" | "option-total" | "offer-total" | "offer-per-item" | "explicit-unit-basis";
+  kind: "listing" | "option-total" | "offer-total" | "offer-per-item" | "explicit-unit-basis" | "moving-average-7" | "moving-average-14";
   label: string;
   segments: ChartPoint[][];
 };
@@ -182,14 +183,39 @@ export type ProductSearchInput = {
   addEventListener(type: "input", listener: () => void): void;
 };
 
-export function filterProducts(products: readonly Product[], query: string): Product[] {
+export function filterProducts(products: readonly Product[], query: string, offersOnly = false): Product[] {
   const queryTokens = searchTokens(query);
-  if (!queryTokens.length) return [...products];
-
   return products.filter(product => {
+    if (offersOnly && product.isOffer !== true) return false;
+    if (!queryTokens.length) return true;
     const candidates = [product.name, product.product_code, product.store ?? "metro"].flatMap(searchTokens);
     return queryTokens.every(queryToken => candidates.some(candidate => fuzzyTokenMatches(queryToken, candidate)));
   });
+}
+
+const dayMilliseconds = 24 * 60 * 60 * 1000;
+
+function utcDayStart(timestamp: number): number {
+  const date = new Date(timestamp);
+  return Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate());
+}
+
+export function deduplicateObservationsByUtcDay(
+  history: readonly PriceObservation[],
+): PriceObservation[] {
+  const latestByDay = new Map<number, { observation: PriceObservation; timestamp: number; index: number }>();
+  history.forEach((observation, index) => {
+    const timestamp = Date.parse(observation.observed_at);
+    if (!Number.isFinite(timestamp)) return;
+    const day = utcDayStart(timestamp);
+    const previous = latestByDay.get(day);
+    if (!previous || timestamp > previous.timestamp || (timestamp === previous.timestamp && index > previous.index)) {
+      latestByDay.set(day, { observation, timestamp, index });
+    }
+  });
+  return [...latestByDay.values()]
+    .sort((left, right) => left.timestamp - right.timestamp)
+    .map(entry => entry.observation);
 }
 
 export function bindProductSearch(input: ProductSearchInput, onQuery: (query: string) => void): void {
@@ -300,7 +326,7 @@ export function buildChartSegments(history: readonly PriceObservation[]): ChartP
   const segments: ChartPoint[][] = [];
   let current: ChartPoint[] = [];
 
-  for (const observation of history) {
+  for (const observation of deduplicateObservationsByUtcDay(history)) {
     const timestamp = Date.parse(observation.observed_at);
     const priceMinor = observation.current_price_minor;
     if (priceMinor === null || !Number.isSafeInteger(priceMinor) || priceMinor < 0 || !Number.isFinite(timestamp)) {
@@ -321,9 +347,94 @@ export function buildChartSegments(history: readonly PriceObservation[]): ChartP
   return segments;
 }
 
+function movingAverageAt(
+  history: readonly PriceObservation[],
+  index: number,
+  windowDays: number,
+): number | null {
+  const current = history[index];
+  const timestamp = Date.parse(current.observed_at);
+  if (!Number.isFinite(timestamp)) return null;
+  const currentDay = utcDayStart(timestamp);
+  const firstDay = currentDay - (windowDays - 1) * dayMilliseconds;
+  let total = 0;
+  let count = 0;
+  for (let candidateIndex = index; candidateIndex >= 0; candidateIndex--) {
+    const candidate = history[candidateIndex];
+    const candidateTimestamp = Date.parse(candidate.observed_at);
+    if (!Number.isFinite(candidateTimestamp) || utcDayStart(candidateTimestamp) < firstDay) break;
+    if (candidate.currency !== current.currency
+      || candidate.current_price_minor === null
+      || !Number.isSafeInteger(candidate.current_price_minor)
+      || candidate.current_price_minor < 0) continue;
+    total += candidate.current_price_minor;
+    count++;
+  }
+  return count ? total / count : null;
+}
+
+function buildMovingAverageSegments(
+  history: readonly PriceObservation[],
+  windowDays: number,
+): ChartPoint[][] {
+  const segments: ChartPoint[][] = [];
+  let current: ChartPoint[] = [];
+  const finish = (): void => {
+    if (current.length) segments.push(current);
+    current = [];
+  };
+  history.forEach((observation, index) => {
+    const timestamp = Date.parse(observation.observed_at);
+    const average = movingAverageAt(history, index, windowDays);
+    if (!Number.isFinite(timestamp)
+      || observation.current_price_minor === null
+      || !Number.isSafeInteger(observation.current_price_minor)
+      || observation.current_price_minor < 0
+      || average === null) {
+      finish();
+      return;
+    }
+    current.push({
+      observedAt: observation.observed_at,
+      timestamp,
+      priceMinor: Math.round(average),
+      currency: observation.currency,
+    });
+  });
+  finish();
+  return segments;
+}
+
+function hasQualifyingMultiBuyOption(observation: PriceObservation | null): boolean {
+  return (observation?.price_options ?? []).some(option =>
+    option.min_quantity > 1 && priceToMinor(option.total_price) !== null,
+  );
+}
+
+export function productHasOffer(product: Product, history: readonly PriceObservation[]): boolean {
+  if (product.latest_price?.on_sale === true || hasQualifyingMultiBuyOption(product.latest_price)) return true;
+  const dailyHistory = deduplicateObservationsByUtcDay([
+    ...history,
+    ...(product.latest_price ? [product.latest_price] : []),
+  ]);
+  const current = dailyHistory.at(-1) ?? product.latest_price;
+  if (!current) return false;
+  if (current.on_sale === true || hasQualifyingMultiBuyOption(current)) return true;
+  if (current.current_price_minor === null
+    || !Number.isSafeInteger(current.current_price_minor)
+    || current.current_price_minor < 0) return false;
+  const currentIndex = dailyHistory.lastIndexOf(current);
+  if (currentIndex < 0) return false;
+  return [7, 14].some(windowDays => {
+    const average = movingAverageAt(dailyHistory, currentIndex, windowDays);
+    return average !== null && current.current_price_minor! < average;
+  });
+}
+
 export function buildChartPriceSeries(history: readonly PriceObservation[]): ChartPriceSeries[] {
+  const dailyHistory = deduplicateObservationsByUtcDay(history);
   const series: ChartPriceSeries[] = [];
-  const listingSegments = buildChartSegments(history);
+  const listingSegments = buildChartSegments(dailyHistory);
   if (listingSegments.length) series.push({ kind: "listing", label: "Current listed price", segments: listingSegments });
 
   const optionBaseKey = (option: PriceOption): string => JSON.stringify([
@@ -338,7 +449,7 @@ export function buildChartPriceSeries(history: readonly PriceObservation[]): Cha
     occurrence: number;
   }>();
   const maximumOccurrences = new Map<string, number>();
-  for (const observation of history) {
+  for (const observation of dailyHistory) {
     const occurrences = new Map<string, number>();
     for (const option of observation.price_options ?? []) {
       const baseKey = optionBaseKey(option);
@@ -380,7 +491,7 @@ export function buildChartPriceSeries(history: readonly PriceObservation[]): Cha
         if (current.length) segments.push(current);
         current = [];
       };
-      for (const observation of history) {
+      for (const observation of dailyHistory) {
         const timestamp = Date.parse(observation.observed_at);
         const option = matchingOption(observation);
         const price = option ? priceFor(option) : null;
@@ -419,6 +530,14 @@ export function buildChartPriceSeries(history: readonly PriceObservation[]): Cha
         });
       }
     }
+  }
+  const sevenDaySegments = buildMovingAverageSegments(dailyHistory, 7);
+  if (sevenDaySegments.length) {
+    series.push({ kind: "moving-average-7", label: "7-day moving average", segments: sevenDaySegments });
+  }
+  const fourteenDaySegments = buildMovingAverageSegments(dailyHistory, 14);
+  if (fourteenDaySegments.length) {
+    series.push({ kind: "moving-average-14", label: "14-day moving average", segments: fourteenDaySegments });
   }
   return series;
 }

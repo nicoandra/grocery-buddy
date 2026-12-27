@@ -220,9 +220,9 @@ test("history with no available current listing prices has no chart segments", (
 
 test("client-side product filtering handles accents, variants, codes, stores, empty queries, and no matches", () => {
   const products = [
-    { store: "metro", product_code: "065633132115", name: "Céréales à la cannelle" },
-    { store: "metro", product_code: "059749984287", name: "Yogourt Skyr nature 2 %" },
-    { store: "iga", product_code: "000123", name: "Pommes rouges" },
+    { store: "metro", product_code: "065633132115", name: "Céréales à la cannelle", isOffer: true },
+    { store: "metro", product_code: "059749984287", name: "Yogourt Skyr nature 2 %", isOffer: false },
+    { store: "iga", product_code: "000123", name: "Pommes rouges", isOffer: true },
   ] as Product[];
 
   assert.deepEqual(filterProducts(products, "cereales"), [products[0]]);
@@ -231,6 +231,104 @@ test("client-side product filtering handles accents, variants, codes, stores, em
   assert.deepEqual(filterProducts(products, "IGA"), [products[2]]);
   assert.deepEqual(filterProducts(products, ""), products);
   assert.deepEqual(filterProducts(products, "nothing matches"), []);
+  assert.deepEqual(filterProducts(products, "", true), [products[0], products[2]]);
+  assert.deepEqual(filterProducts(products, "cereales", true), [products[0]]);
+});
+
+test("daily history selection uses the latest timestamp in each UTC calendar day", () => {
+  const deduplicate = (explorer as unknown as {
+    deduplicateObservationsByUtcDay?: (history: readonly ReturnType<typeof observation>[]) => ReturnType<typeof observation>[];
+  }).deduplicateObservationsByUtcDay;
+  assert.equal(typeof deduplicate, "function", "daily observation selection is exposed for offer calculations and charts");
+  if (!deduplicate) return;
+
+  const history = [
+    observation("2025-03-01T10:00:00Z", 100),
+    observation("2025-03-01T23:00:00Z", 200),
+    observation("2025-03-02T00:30:00+02:00", 250),
+    observation("2025-03-01T22:45:00Z", 225),
+    observation("2025-03-02T09:00:00Z", 300),
+    observation("not-a-date", 999),
+  ];
+
+  assert.deepEqual(deduplicate(history).map(item => [item.observed_at, item.current_price_minor]), [
+    ["2025-03-01T23:00:00Z", 200],
+    ["2025-03-02T09:00:00Z", 300],
+  ]);
+});
+
+test("offer classification combines current sale evidence, multi-buy options, and either rolling average", () => {
+  const hasOffer = (explorer as unknown as {
+    productHasOffer?: (product: Product, history: readonly ReturnType<typeof observation>[]) => boolean;
+  }).productHasOffer;
+  assert.equal(typeof hasOffer, "function", "offer status calculation is available to product filtering");
+  if (!hasOffer) return;
+
+  const emptyProduct = { product_code: "000123", name: "Apples", latest_price: null } as Product;
+  assert.equal(hasOffer({
+    ...emptyProduct,
+    latest_price: { ...observation("2025-04-01T12:00:00Z", 500), on_sale: true },
+  }, []), true, "explicit current on-sale evidence marks an offer");
+  assert.equal(hasOffer({
+    ...emptyProduct,
+    latest_price: {
+      ...observation("2025-04-01T12:00:00Z", 500),
+      price_options: [{ total_price: 8, min_quantity: 2, unit_price: null, unit_price_basis: null, expires_at: null }],
+    },
+  }, []), true, "a valid current multi-buy option marks an offer");
+  assert.equal(hasOffer({
+    ...emptyProduct,
+    latest_price: {
+      ...observation("2025-04-01T12:00:00Z", 500),
+      price_options: [{ total_price: 5, min_quantity: 1, unit_price: null, unit_price_basis: null, expires_at: null }],
+    },
+  }, []), false, "a single-unit option alone is not a multi-buy offer");
+
+  const fourteenDays = Array.from({ length: 14 }, (_, index) => observation(
+    `2025-03-${String(index + 1).padStart(2, "0")}T12:00:00Z`,
+    index < 7 ? 1000 : index < 13 ? 500 : 700,
+  ));
+  const latest = fourteenDays.at(-1)!;
+  assert.equal(hasOffer({ ...emptyProduct, latest_price: latest }, fourteenDays), true,
+    "a current price below the 14-day average is an offer even when it exceeds the 7-day average");
+
+  const sevenOnly = Array.from({ length: 14 }, (_, index) => observation(
+    `2025-04-${String(index + 1).padStart(2, "0")}T12:00:00Z`,
+    index < 7 ? 0 : index < 13 ? 1000 : 700,
+  ));
+  assert.equal(hasOffer({ ...emptyProduct, latest_price: sevenOnly.at(-1)! }, sevenOnly), true,
+    "a current price below the 7-day average is an offer even when it exceeds the 14-day average");
+  assert.equal(hasOffer({
+    ...emptyProduct,
+    latest_price: observation("2025-04-14T12:00:00Z", 1200),
+  }, sevenOnly), false, "a price above both averages is not an offer");
+});
+
+test("daily chart series plot both moving averages without retaining duplicate-day prices", () => {
+  const buildPriceSeries = (explorer as unknown as {
+    buildChartPriceSeries?: (history: readonly ReturnType<typeof observation>[]) => {
+      kind: string;
+      segments: { observedAt: string; priceMinor: number }[][];
+    }[];
+  }).buildChartPriceSeries;
+  assert.equal(typeof buildPriceSeries, "function");
+  if (!buildPriceSeries) return;
+
+  const history = Array.from({ length: 14 }, (_, index) => observation(
+    `2025-03-${String(index + 1).padStart(2, "0")}T12:00:00Z`,
+    index < 7 ? 1000 : index < 13 ? 500 : 700,
+  ));
+  history.splice(4, 0, observation("2025-03-05T23:00:00Z", 800));
+  const series = buildPriceSeries(history);
+  const listing = series.find(item => item.kind === "listing");
+  const sevenDay = series.find(item => item.kind === "moving-average-7");
+  const fourteenDay = series.find(item => item.kind === "moving-average-14");
+
+  assert.equal(listing?.segments.flat().length, 14, "only one listing per UTC day is plotted");
+  assert.equal(sevenDay?.segments.flat().length, 14);
+  assert.equal(fourteenDay?.segments.flat().length, 14);
+  assert.deepEqual(sevenDay?.segments.flat().at(-1)?.priceMinor, 529);
+  assert.deepEqual(fourteenDay?.segments.flat().at(-1)?.priceMinor, 750);
 });
 
 test("chart visibility reveals its SVG by removing the hidden attribute", () => {

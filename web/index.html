@@ -89,6 +89,7 @@
               <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.4" stroke="currentColor" stroke-width="1.8"/><path d="m15.5 15.5 4 4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
               <input id="product-search" type="search" autocomplete="off" placeholder="Filter by name, code, or store">
             </label>
+            <label class="offer-filter"><input id="offers-only" type="checkbox" disabled> Show offers only</label>
             <p class="list-caption" id="product-list-label">Latest observed listing</p>
             <ul class="product-list" id="product-list" tabindex="0" aria-labelledby="products-title product-count product-list-label" aria-describedby="product-list-note">
               <li class="product-list-state"><p class="loading-message" role="status">Loading products…</p></li>
@@ -111,7 +112,6 @@
                 <p class="price-number" id="selected-price">—</p>
                 <p class="price-basis" id="selected-observed">No product selected.</p>
               </div>
-              <div class="price-tag">LISTING OBSERVATION<span>Not a price paid</span></div>
             </div>
             <p class="regular-price" id="selected-regular"></p>
             <div id="selected-options" class="price-options" aria-label="Observed monitor price options"></div>
@@ -120,17 +120,26 @@
               <div class="chart-head">
                 <div>
                   <h3 class="chart-title" id="history-title">Observed price history</h3>
-                  <p class="chart-subtitle">Listing prices, offer totals, calculated per-unit offers, and explicit unit bases · separate labelled series</p>
+                  <p class="chart-subtitle">Listing and offer prices with 7-day and 14-day moving averages</p>
                 </div>
                 <span class="history-count" id="history-count" aria-live="polite"></span>
               </div>
               <div class="chart-wrap">
                 <svg class="chart-svg" id="price-chart" viewBox="0 0 720 240" role="img" aria-labelledby="chart-title chart-description" hidden>
-                  <title id="chart-title">Product listing and offer price history</title>
+                  <title id="chart-title">Product listing, offer, and moving-average price history</title>
                   <desc id="chart-description">The chart will appear after a product is selected.</desc>
                 </svg>
-                <ul id="chart-legend" class="chart-legend" aria-label="Chart price series"></ul>
+                <ul id="chart-legend" class="chart-legend" aria-label="Listing and offer price series"></ul>
                 <p id="chart-empty" class="chart-empty" role="status" aria-live="polite">Select a product to view its listing history.</p>
+              </div>
+              <div class="chart-wrap unit-price-chart-wrap">
+                <h4 class="chart-subtitle">Explicit normalized unit-basis prices</h4>
+                <svg class="chart-svg" id="unit-price-chart" viewBox="0 0 720 240" role="img" aria-labelledby="unit-price-chart-title unit-price-chart-description" hidden>
+                  <title id="unit-price-chart-title">Explicit normalized unit-basis price history</title>
+                  <desc id="unit-price-chart-description">Explicit unit-basis prices will appear after a product is selected.</desc>
+                </svg>
+                <ul id="unit-price-chart-legend" class="chart-legend" aria-label="Explicit unit-basis price series"></ul>
+                <p id="unit-price-chart-empty" class="chart-empty" role="status" aria-live="polite">No explicit normalized unit-basis prices are available to plot.</p>
               </div>
             </section>
 
@@ -160,7 +169,6 @@
                 <div><dt>Monitor favorite</dt><dd id="monitor-favorite">Read-only monitor membership</dd></div>
                 <div><dt>Wishlist membership</dt><dd id="wishlist-membership">Not saved</dd></div>
               </dl>
-              <p class="independence-note">Wishlist add, edit, and remove actions never change monitor source membership. “Next order” is ready immediately but still needs a separate manual simulated-cart action; “When in a deal” waits for any current matching rule, including a history drop.</p>
               <p class="wishlist-api-status" id="wishlist-api-status" role="status" aria-live="polite">Connecting to the local wishlist API…</p>
               <p class="wishlist-write-error" id="wishlist-write-error" role="alert" hidden></p>
 

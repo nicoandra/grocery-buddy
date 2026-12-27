@@ -598,9 +598,13 @@ test("Product Explorer keeps explicit multi-buy totals distinct in current and h
   assert.equal(element(document, "price-chart").getAttribute("hidden"), null);
   assert.match(element(document, "chart-legend").textContent, /Offer total · Min\. buy 2 units/);
   assert.match(element(document, "chart-legend").textContent, /Calculated offer price \/ unit.*Min\. buy 2/);
-  assert.match(indexHtml, /Listing prices, offer totals, calculated per-unit offers, and explicit unit bases · separate labelled series/);
+  assert.doesNotMatch(element(document, "chart-legend").textContent, /Explicit unit basis/);
+  assert.match(element(document, "unit-price-chart-legend").textContent, /Explicit unit basis · 100 g/);
+  assert.match(indexHtml, /Listing and offer prices with 7-day and 14-day moving averages/);
+  assert.match(indexHtml, /Explicit normalized unit-basis prices/);
   assert.match(indexHtml, /Chart points are captured monitor listings, explicit offer totals, calculated per-unit offers, or explicit unit bases—not prices paid or checkout records\./);
   assert.equal(element(document, "chart-empty").hidden, true);
+  assert.equal(element(document, "unit-price-chart-empty").hidden, true);
   assert.equal(element(document, "observation-list").textContent.includes("CAD $5.29 / unit"), false);
   assert.match(element(document, "offer-current-evidence").textContent, /No current offer evidence/);
   assert.equal(apis.offerBatches().length, 0);
@@ -659,17 +663,109 @@ test("Product Explorer plots every listing and explicit option series with separ
   assert.match(legend, /Offer total · Min\. buy 2 units · explicit unit basis 100 g · option 1/);
   assert.match(legend, /Offer total · Min\. buy 2 units · explicit unit basis 100 g · option 2/);
   assert.match(legend, /Calculated offer price \/ unit · Min\. buy 2 units/);
-  assert.match(legend, /Explicit unit basis · 100 g · Min\. buy 2 units/);
+  assert.match(legend, /7-day moving average/);
+  assert.match(legend, /14-day moving average/);
+  assert.doesNotMatch(legend, /Explicit unit basis/);
+  assert.match(element(document, "unit-price-chart-legend").textContent, /Explicit unit basis · 100 g · Min\. buy 2 units/);
   const pointTitles = chart.children
     .filter(child => child.tagName === "CIRCLE")
     .map(circle => circle.children[0]?.textContent ?? "");
-  assert.equal(pointTitles.length, 13, "every listing and explicit option value is plotted at its observation time");
+  assert.equal(pointTitles.length, 14, "listing, option, and daily-average values share the offer chart");
   assert.equal(pointTitles.filter(title => title.includes("Option total") && title.includes("CAD $5.99")).length, 2);
   assert.equal(pointTitles.filter(title => title.includes("Offer total") && title.includes("CAD $10.58")).length, 2);
   assert.ok(pointTitles.some(title => title.includes("Offer total") && title.includes("CAD $12.00")));
   assert.ok(pointTitles.some(title => title.includes("Calculated offer price / unit") && title.includes("CAD $5.29")));
-  assert.ok(pointTitles.some(title => title.includes("Explicit unit basis") && title.includes("CAD $1.06")));
+  assert.equal(pointTitles.some(title => title.includes("Explicit unit basis")), false);
+  const unitPointTitles = element(document, "unit-price-chart").children
+    .filter(child => child.tagName === "CIRCLE")
+    .map(circle => circle.children[0]?.textContent ?? "");
+  assert.equal(unitPointTitles.length, 3, "normalized unit-basis values use a separate chart");
+  assert.ok(unitPointTitles.some(title => title.includes("Explicit unit basis") && title.includes("CAD $1.06")));
   assert.equal(element(document, "chart-empty").hidden, true);
+  assert.equal(element(document, "unit-price-chart-empty").hidden, true);
+});
+
+test("Product Explorer marks offers, filters to them, and deduplicates daily history before charts", async () => {
+  const multiBuy = {
+    total_price: 4.5,
+    min_quantity: 2,
+    unit_price: null,
+    unit_price_basis: null,
+    expires_at: null,
+  };
+  const extraProduct = (productCode, name, price, onSale = null, priceOptions = []) => ({
+    product_code: productCode,
+    name,
+    store: "metro",
+    sources: ["favorites"],
+    first_seen_at: "2025-03-01T12:00:00Z",
+    last_seen_at: "2025-04-01T12:00:00Z",
+    latest_price: {
+      current_price_minor: price,
+      regular_price_minor: null,
+      currency: "CAD",
+      on_sale: onSale,
+      source: "favorites",
+      observed_at: "2025-04-01T12:00:00Z",
+      price_options: priceOptions,
+    },
+  });
+  const { document } = await mount({
+    monitorCurrentPriceMinor: 700,
+    monitorProductCode: "000123",
+    monitorHistory: [{
+      current_price_minor: 1000,
+      regular_price_minor: null,
+      currency: "CAD",
+      on_sale: null,
+      source: "favorites",
+      observed_at: "2025-03-31T10:00:00Z",
+      price_options: [],
+    }, {
+      current_price_minor: 900,
+      regular_price_minor: null,
+      currency: "CAD",
+      on_sale: null,
+      source: "favorites",
+      observed_at: "2025-03-31T23:00:00Z",
+      price_options: [],
+    }, {
+      current_price_minor: 700,
+      regular_price_minor: null,
+      currency: "CAD",
+      on_sale: null,
+      source: "favorites",
+      observed_at: "2025-04-01T12:00:00Z",
+      price_options: [],
+    }],
+    extraProducts: [
+      extraProduct("000456", "Sale coffee", 899, true),
+      extraProduct("000789", "Multi-buy pasta", 1000, null, [multiBuy]),
+      extraProduct("000321", "Regular tea", 1200),
+    ],
+  });
+
+  const offerFilter = element(document, "offers-only");
+  assert.equal(offerFilter.checked, false);
+  assert.match(element(document, "product-list").textContent, /Offer/);
+  assert.match(element(document, "product-list").textContent, /Organic Gala apples/);
+  assert.match(element(document, "product-list").textContent, /Sale coffee/);
+  assert.match(element(document, "product-list").textContent, /Multi-buy pasta/);
+  assert.match(element(document, "product-list").textContent, /Regular tea/);
+
+  setChecked(document, "offers-only", true);
+  assert.match(element(document, "product-list").textContent, /Organic Gala apples/);
+  assert.match(element(document, "product-list").textContent, /Sale coffee/);
+  assert.match(element(document, "product-list").textContent, /Multi-buy pasta/);
+  assert.doesNotMatch(element(document, "product-list").textContent, /Regular tea/);
+  assert.equal(element(document, "history-count").textContent, "2 observations");
+  assert.doesNotMatch(element(document, "observation-list").textContent, /CAD \$10\.00/);
+  assert.match(element(document, "observation-list").textContent, /CAD \$9\.00/);
+  assert.match(element(document, "chart-legend").textContent, /7-day moving average/);
+  assert.match(element(document, "chart-legend").textContent, /14-day moving average/);
+  assert.doesNotMatch(element(document, "chart-legend").textContent, /Explicit unit basis/);
+  assert.doesNotMatch(indexHtml, /LISTING OBSERVATION|Not a price paid/);
+  assert.doesNotMatch(indexHtml, /Wishlist add, edit, and remove actions never change monitor source membership\./);
 });
 
 test("Product Explorer calculates per-unit offer price and savings from same-observation options", async () => {

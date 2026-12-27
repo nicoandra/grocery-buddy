@@ -2,11 +2,13 @@ import {
   bindNavigationToggle,
   bindProductSearch,
   buildChartPriceSeries,
+  deduplicateObservationsByUtcDay,
   filterProducts,
   formatListingPrice,
   formatObservedAt,
   formatPriceOption,
   parseHistory,
+  productHasOffer,
   setChartVisibility,
   parseProducts,
   type ChartPriceSeries,
@@ -214,6 +216,7 @@ function textElement<K extends keyof HTMLElementTagNameMap>(
 const sourceStatus = byId<HTMLParagraphElement>("source-status");
 const productCount = byId<HTMLParagraphElement>("product-count");
 const productSearch = byId<HTMLInputElement>("product-search");
+const offersOnlyInput = byId<HTMLInputElement>("offers-only");
 const productList = byId<HTMLUListElement>("product-list");
 const selectedTitle = byId<HTMLHeadingElement>("selected-title");
 const selectedCode = byId<HTMLParagraphElement>("selected-code");
@@ -225,6 +228,9 @@ const historyCount = byId<HTMLSpanElement>("history-count");
 const chart = byId<SVGSVGElement>("price-chart");
 const chartLegend = byId<HTMLUListElement>("chart-legend");
 const chartEmpty = byId<HTMLParagraphElement>("chart-empty");
+const unitPriceChart = byId<SVGSVGElement>("unit-price-chart");
+const unitPriceChartLegend = byId<HTMLUListElement>("unit-price-chart-legend");
+const unitPriceChartEmpty = byId<HTMLParagraphElement>("unit-price-chart-empty");
 const observationList = byId<HTMLDivElement>("observation-list");
 const wishlistReadiness = byId<HTMLSpanElement>("wishlist-readiness");
 const wishlistSummary = byId<HTMLParagraphElement>("wishlist-summary");
@@ -271,6 +277,8 @@ const simulatedCartMoveButton = byId<HTMLButtonElement>("simulated-cart-move-but
 const quantityUnit = byId<HTMLSpanElement>("quantity-unit");
 
 let products: Product[] = [];
+const productHistoryCache = new Map<string, PriceObservation[]>();
+const productHistoryRequests = new Map<string, Promise<PriceObservation[]>>();
 let searchQuery = "";
 let activeProduct: Product | null = null;
 let activeLatestObservation: PriceObservation | null = null;
@@ -305,6 +313,26 @@ async function getJson(path: string, signal?: AbortSignal): Promise<unknown> {
   return response.json() as Promise<unknown>;
 }
 
+function getProductHistory(product: Product, signal?: AbortSignal): Promise<PriceObservation[]> {
+  const cached = productHistoryCache.get(product.product_code);
+  if (cached) return Promise.resolve(cached);
+  const pending = productHistoryRequests.get(product.product_code);
+  if (pending) return pending;
+
+  const request = getJson(
+    `/api/products/${encodeURIComponent(product.product_code)}/history`,
+    signal,
+  )
+    .then(payload => parseHistory(payload, product.product_code))
+    .then(history => {
+      productHistoryCache.set(product.product_code, history);
+      return history;
+    })
+    .finally(() => productHistoryRequests.delete(product.product_code));
+  productHistoryRequests.set(product.product_code, request);
+  return request;
+}
+
 async function getWishlistJson(
   path: string,
   options: { method?: "GET" | "PUT" | "POST" | "DELETE"; body?: Record<string, unknown> } = {},
@@ -336,10 +364,11 @@ function latestPriceText(product: Product): string {
 
 function renderProductList(): void {
   productList.replaceChildren();
-  const visibleProducts = filterProducts(products, searchQuery);
+  const offersOnly = offersOnlyInput.checked;
+  const visibleProducts = filterProducts(products, searchQuery, offersOnly);
   const hasQuery = searchQuery.trim().length > 0;
-  productCount.textContent = hasQuery
-    ? `${visibleProducts.length} of ${products.length} products`
+  productCount.textContent = hasQuery || offersOnly
+    ? `${visibleProducts.length} of ${products.length} products${offersOnly ? " · offers only" : ""}`
     : `${products.length} ${products.length === 1 ? "product" : "products"} in snapshot`;
 
   if (!visibleProducts.length) {
@@ -347,7 +376,9 @@ function renderProductList(): void {
     item.className = "product-list-state";
     const message = hasQuery
       ? `No products match “${searchQuery}”. Try another name, product code, or store.`
-      : "No products are present in the local snapshot.";
+      : offersOnly
+        ? "No products are currently marked as offers."
+        : "No products are present in the local snapshot.";
     item.append(textElement("p", "empty-message", message));
     productList.append(item);
     return;
@@ -360,7 +391,7 @@ function renderProductList(): void {
     button.type = "button";
     button.className = "product-row";
     button.setAttribute("aria-pressed", String(activeProduct?.product_code === product.product_code));
-    button.setAttribute("aria-label", `${product.name}, latest observed listing: ${latestPriceText(product)}`);
+    button.setAttribute("aria-label", `${product.name}, ${product.isOffer ? "offer, " : ""}latest observed listing: ${latestPriceText(product)}`);
 
     const monogram = textElement("span", "product-monogram", product.name.trim().slice(0, 2).toLocaleUpperCase());
     monogram.setAttribute("aria-hidden", "true");
@@ -370,6 +401,7 @@ function renderProductList(): void {
       textElement("span", "product-name", product.name),
       textElement("span", "product-code", `Code ${product.product_code}`),
     );
+    if (product.isOffer) nameAndCode.append(textElement("span", "product-offer-flag", "Offer"));
     button.append(monogram, nameAndCode, textElement("span", "product-row-price", latestPriceText(product)));
 
     const latest = product.latest_price;
@@ -451,44 +483,78 @@ function chartMoney(priceMinor: number, currency: string | null): string {
 }
 
 function chartDate(timestamp: number): string {
-  return new Intl.DateTimeFormat("en-CA", { month: "short", day: "numeric" }).format(timestamp);
+  return new Intl.DateTimeFormat("en-CA", { month: "short", day: "numeric", timeZone: "UTC" }).format(timestamp);
+}
+
+const chartColors = ["#39867f", "#327aa5", "#8b6cab", "#b47138", "#5375a5", "#658b48", "#ad5e72"];
+
+type ChartDisplay = {
+  chart: SVGSVGElement;
+  legend: HTMLUListElement;
+  empty: HTMLParagraphElement;
+  titleId: string;
+  descriptionId: string;
+  title: string;
+};
+
+const listingChartDisplay: ChartDisplay = {
+  chart,
+  legend: chartLegend,
+  empty: chartEmpty,
+  titleId: "chart-title",
+  descriptionId: "chart-description",
+  title: "Product listing, offer, and moving-average price history",
+};
+const unitPriceChartDisplay: ChartDisplay = {
+  chart: unitPriceChart,
+  legend: unitPriceChartLegend,
+  empty: unitPriceChartEmpty,
+  titleId: "unit-price-chart-title",
+  descriptionId: "unit-price-chart-description",
+  title: "Explicit normalized unit-basis price history",
+};
+
+function showPriceChartMessage(display: ChartDisplay, message: string): void {
+  display.chart.replaceChildren();
+  display.legend.replaceChildren();
+  setChartVisibility(display.chart, false);
+  display.empty.textContent = message;
+  display.empty.hidden = false;
 }
 
 function showChartMessage(message: string): void {
-  chart.replaceChildren();
-  chartLegend.replaceChildren();
-  setChartVisibility(chart, false);
-  chartEmpty.textContent = message;
-  chartEmpty.hidden = false;
+  showPriceChartMessage(listingChartDisplay, message);
+  showPriceChartMessage(unitPriceChartDisplay, message);
 }
 
-const chartColors = ["#39867f", "#327aa5", "#8b6cab", "#b47138", "#5375a5"];
-
-function renderChartLegend(series: readonly ChartPriceSeries[]): void {
-  chartLegend.replaceChildren();
+function renderChartLegend(legend: HTMLUListElement, series: readonly ChartPriceSeries[]): void {
+  legend.replaceChildren();
   series.forEach((item, index) => {
     const entry = document.createElement("li");
     const swatch = textElement("span", "chart-legend-swatch", "");
     swatch.setAttribute("aria-hidden", "true");
     swatch.style.backgroundColor = chartColors[index % chartColors.length];
     entry.append(swatch, textElement("span", "chart-legend-label", item.label));
-    chartLegend.append(entry);
+    legend.append(entry);
   });
 }
 
-function renderChart(product: Product, history: readonly PriceObservation[]): void {
-  const series = buildChartPriceSeries(history);
+function renderPriceChart(
+  product: Product,
+  historyLength: number,
+  series: readonly ChartPriceSeries[],
+  display: ChartDisplay,
+  noDataMessage: string,
+): void {
   const points = series.flatMap(item => item.segments.flat());
   if (!points.length) {
-    showChartMessage(history.length
-      ? "No captured listing prices or explicit price options are available to plot."
-      : "No price observations are recorded for this product.");
+    showPriceChartMessage(display, historyLength ? noDataMessage : "No price observations are recorded for this product.");
     return;
   }
 
   const currencies = new Set(points.map(point => point.currency ?? ""));
   if (currencies.size > 1) {
-    showChartMessage("This history contains different currencies; it is not shown on one shared price axis.");
+    showPriceChartMessage(display, "This history contains different currencies; it is not shown on one shared price axis.");
     return;
   }
 
@@ -514,35 +580,35 @@ function renderChart(product: Product, history: readonly PriceObservation[]): vo
   const y = (priceMinor: number): number => bottom - (priceMinor - minPrice) / (maxPrice - minPrice) * (bottom - top);
   const latestPoint = series.find(item => item.kind === "listing")?.segments.flat().at(-1);
 
-  chart.replaceChildren();
-  setChartVisibility(chart, true);
-  renderChartLegend(series);
-  chart.setAttribute("aria-label", `${product.name} observed listing and offer prices`);
-  const title = svgElement("title", { id: "chart-title" });
-  title.textContent = `${product.name} observed listing and offer prices`;
-  const description = svgElement("desc", { id: "chart-description" });
-  description.textContent = `${points.length} price points are plotted across ${series.map(item => item.label).join(", ")}. Listing totals, offer totals, calculated per-unit prices, and explicit unit bases are separate labelled series.`;
-  chart.append(title, description);
+  display.chart.replaceChildren();
+  setChartVisibility(display.chart, true);
+  renderChartLegend(display.legend, series);
+  display.chart.setAttribute("aria-label", `${product.name} · ${display.title}`);
+  const title = svgElement("title", { id: display.titleId });
+  title.textContent = `${product.name} · ${display.title}`;
+  const description = svgElement("desc", { id: display.descriptionId });
+  description.textContent = `${points.length} price points are plotted across ${series.map(item => item.label).join(", ")}. Each series keeps its price basis in its label.`;
+  display.chart.append(title, description);
 
   for (let tick = 0; tick <= 4; tick++) {
     const value = maxPrice - (maxPrice - minPrice) * tick / 4;
     const yy = top + (bottom - top) * tick / 4;
-    chart.append(
+    display.chart.append(
       svgElement("line", { class: "chart-grid", x1: left, y1: yy, x2: right, y2: yy }),
       Object.assign(svgElement("text", { class: "chart-label", x: left - 8, y: yy + 3, "text-anchor": "end" }), {
         textContent: chartMoney(Math.round(value), currency),
       }),
     );
   }
-  chart.append(svgElement("line", { class: "chart-axis", x1: left, y1: bottom, x2: right, y2: bottom }));
+  display.chart.append(svgElement("line", { class: "chart-axis", x1: left, y1: bottom, x2: right, y2: bottom }));
 
   const firstLabel = svgElement("text", { class: "chart-label", x: left, y: 218, "text-anchor": "start" });
   firstLabel.textContent = chartDate(firstTime);
-  chart.append(firstLabel);
+  display.chart.append(firstLabel);
   if (lastTime !== firstTime) {
     const lastLabel = svgElement("text", { class: "chart-label", x: right, y: 218, "text-anchor": "end" });
     lastLabel.textContent = chartDate(lastTime);
-    chart.append(lastLabel);
+    display.chart.append(lastLabel);
   }
 
   series.forEach((item, seriesIndex) => {
@@ -553,7 +619,8 @@ function renderChart(product: Product, history: readonly PriceObservation[]): vo
       const line = svgElement("path", { class: "chart-line", d: path });
       line.style.stroke = color;
       if (item.kind === "offer-total" || item.kind === "option-total") line.setAttribute("stroke-dasharray", "5 4");
-      chart.append(line);
+      if (item.kind === "moving-average-7" || item.kind === "moving-average-14") line.setAttribute("stroke-dasharray", "3 3");
+      display.chart.append(line);
     }
     for (const point of item.segments.flat()) {
       const isLatestListing = item.kind === "listing" && point === latestPoint;
@@ -567,25 +634,44 @@ function renderChart(product: Product, history: readonly PriceObservation[]): vo
       const tooltip = svgElement("title", {});
       tooltip.textContent = `${item.label} · ${formatObservedAt(point.observedAt)}: ${formatListingPrice(point.priceMinor, point.currency)}`;
       circle.append(tooltip);
-      chart.append(circle);
+      display.chart.append(circle);
     }
   });
 
-  chartEmpty.textContent = "";
-  chartEmpty.hidden = true;
+  display.empty.textContent = "";
+  display.empty.hidden = true;
+}
+
+function renderChart(product: Product, history: readonly PriceObservation[]): void {
+  const series = buildChartPriceSeries(history);
+  renderPriceChart(
+    product,
+    history.length,
+    series.filter(item => item.kind !== "explicit-unit-basis"),
+    listingChartDisplay,
+    "No captured listing prices, offer prices, or moving averages are available to plot.",
+  );
+  renderPriceChart(
+    product,
+    history.length,
+    series.filter(item => item.kind === "explicit-unit-basis"),
+    unitPriceChartDisplay,
+    "No explicit normalized unit-basis prices are available to plot.",
+  );
 }
 
 function renderHistory(product: Product, history: PriceObservation[]): void {
-  historyCount.textContent = `${history.length} ${history.length === 1 ? "observation" : "observations"}`;
-  renderChart(product, history);
+  const dailyHistory = deduplicateObservationsByUtcDay(history);
+  historyCount.textContent = `${dailyHistory.length} ${dailyHistory.length === 1 ? "observation" : "observations"}`;
+  renderChart(product, dailyHistory);
   observationList.replaceChildren();
 
-  if (!history.length) {
+  if (!dailyHistory.length) {
     observationList.append(textElement("p", "empty-message", "No observations are recorded for this product."));
     return;
   }
 
-  for (const observation of history.slice(-10).reverse()) {
+  for (const observation of dailyHistory.slice(-10).reverse()) {
     const row = document.createElement("div");
     row.className = "observation-row";
     const meta = document.createElement("div");
@@ -1438,17 +1524,14 @@ async function selectProduct(product: Product): Promise<void> {
   observationList.replaceChildren(textElement("p", "loading-message", "Loading observations…"));
 
   try {
-    const [payload] = await Promise.all([
-      getJson(
-        `/api/products/${encodeURIComponent(product.product_code)}/history`,
-        controller.signal,
-      ),
+    const [history] = await Promise.all([
+      getProductHistory(product, controller.signal),
       refreshSelectedWishlist(product, thisSelection),
     ]);
-    const history = parseHistory(payload, product.product_code);
     if (thisSelection !== selectionVersion) return;
-    activeLatestObservation = history.at(-1) ?? product.latest_price;
-    renderHistory(product, history);
+    const dailyHistory = deduplicateObservationsByUtcDay(history);
+    activeLatestObservation = dailyHistory.at(-1) ?? product.latest_price;
+    renderHistory(product, dailyHistory);
     renderWishlist(activeWishlistItem);
   } catch {
     if (thisSelection !== selectionVersion) return;
@@ -1465,11 +1548,27 @@ async function selectProduct(product: Product): Promise<void> {
 async function loadProducts(): Promise<void> {
   const wishlistLoad = loadWishlistSnapshot();
   try {
-    products = parseProducts(await getJson("/api/products"));
+    products = parseProducts(await getJson("/api/products"))
+      .map(product => ({ ...product, isOffer: productHasOffer(product, []) }));
     await wishlistLoad;
     sourceStatus.textContent = wishlistApiAvailable
       ? "Read-only monitor snapshot · local wishlist connected"
       : "Read-only monitor snapshot · wishlist API unavailable";
+    offersOnlyInput.disabled = true;
+    renderProductList();
+    const histories = await Promise.all(products.map(async product => {
+      try {
+        return [product.product_code, await getProductHistory(product)] as const;
+      } catch {
+        return [product.product_code, [] as PriceObservation[]] as const;
+      }
+    }));
+    const historyByProduct = new Map(histories);
+    products = products.map(product => ({
+      ...product,
+      isOffer: productHasOffer(product, historyByProduct.get(product.product_code) ?? []),
+    }));
+    offersOnlyInput.disabled = false;
     renderProductList();
     if (products.length) await selectProduct(products[0]);
     else showChartMessage("There are no products to plot yet.");
@@ -1497,4 +1596,5 @@ bindProductSearch(productSearch, query => {
   searchQuery = query;
   renderProductList();
 });
+offersOnlyInput.addEventListener("change", renderProductList);
 void loadProducts();
