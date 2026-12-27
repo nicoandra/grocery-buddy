@@ -556,15 +556,13 @@ function renderChartLegend(
     const swatch = textElement("span", "chart-legend-swatch", "");
     swatch.setAttribute("aria-hidden", "true");
     swatch.style.backgroundColor = chartColors[index % chartColors.length];
-    const state = textElement("span", "chart-legend-state", isVisible ? "Shown" : "Hidden");
     const label = textElement("span", "chart-legend-label", item.label);
-    button.append(swatch, label, state);
+    button.append(swatch, label);
     button.addEventListener("click", () => {
       const showSeries = button.getAttribute("aria-pressed") !== "true";
       if (showSeries) display.hiddenSeries.delete(seriesKey);
       else display.hiddenSeries.add(seriesKey);
       button.setAttribute("aria-pressed", String(showSeries));
-      state.textContent = showSeries ? "Shown" : "Hidden";
       for (const node of seriesNodes.get(index) ?? []) {
         if (showSeries) node.removeAttribute("hidden");
         else node.setAttribute("hidden", "");
@@ -606,8 +604,8 @@ function renderPriceChart(
   let maxPrice = highest + padding;
   if (maxPrice <= minPrice) maxPrice = minPrice + 100;
 
-  const left = 88;
-  const right = 744;
+  const left = 64;
+  const right = 752;
   const top = 16;
   const bottom = 190;
   const x = (timestamp: number): number => firstTime === lastTime

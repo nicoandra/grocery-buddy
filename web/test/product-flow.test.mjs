@@ -619,6 +619,13 @@ test("Product Explorer keeps explicit multi-buy totals distinct in current and h
 });
 
 test("detail charts expand into panel whitespace and keep normalized unit prices separate", async () => {
+  const unitBasisOption = {
+    total_price: 5,
+    min_quantity: 1,
+    unit_price: 5,
+    unit_price_basis: { quantity: 100, unit: "g" },
+    expires_at: null,
+  };
   const { document } = await mount({
     monitorHistory: [{
       current_price_minor: 500,
@@ -627,7 +634,7 @@ test("detail charts expand into panel whitespace and keep normalized unit prices
       on_sale: null,
       source: "favorites",
       observed_at: "2025-04-01T12:00:00Z",
-      price_options: [],
+      price_options: [unitBasisOption],
     }, {
       current_price_minor: 450,
       regular_price_minor: null,
@@ -635,18 +642,31 @@ test("detail charts expand into panel whitespace and keep normalized unit prices
       on_sale: null,
       source: "favorites",
       observed_at: "2025-04-02T12:00:00Z",
-      price_options: [],
+      price_options: [unitBasisOption],
     }],
   });
-  const chart = element(document, "price-chart");
-  const axis = chart.children.find(child => child.getAttribute("class") === "chart-axis");
 
-  assert.equal(chart.getAttribute("viewBox"), "0 0 760 240");
-  assert.equal(axis?.getAttribute("x1"), "88");
-  assert.equal(axis?.getAttribute("x2"), "744");
+  const chartGeometry = ["price-chart", "unit-price-chart"].map(id => {
+    const chart = element(document, id);
+    const axis = chart.children.find(child => child.getAttribute("class") === "chart-axis");
+    return {
+      viewBox: chart.getAttribute("viewBox"),
+      preserveAspectRatio: chart.getAttribute("preserveAspectRatio"),
+      axisLeft: axis?.getAttribute("x1"),
+      axisRight: axis?.getAttribute("x2"),
+    };
+  });
+
+  assert.deepEqual(chartGeometry, [
+    { viewBox: "0 0 760 240", preserveAspectRatio: "none", axisLeft: "64", axisRight: "752" },
+    { viewBox: "0 0 760 240", preserveAspectRatio: "none", axisLeft: "64", axisRight: "752" },
+  ]);
   assert.match(stylesCss, /\.chart-wrap\s*\{[^}]*width:\s*calc\(100% \+ 24px\);[^}]*margin-inline:\s*-12px;/s);
   assert.match(stylesCss, /\.chart-svg\s*\{[^}]*width:\s*100%;/s);
-  assert.equal(element(document, "unit-price-chart").getAttribute("viewBox"), "0 0 760 240");
+});
+
+test("hidden graph series are removed from display by chart CSS", () => {
+  assert.match(stylesCss, /\.chart-svg\s+\[hidden\]\s*\{\s*display:\s*none;\s*\}/s);
 });
 
 test("moving-average lines use a slightly transparent stroke", async () => {
@@ -689,23 +709,29 @@ test("legend references are accessible buttons that toggle their matching series
     }],
   });
   const button = element(document, "chart-legend").children[0]?.children[0];
-  const seriesPoints = element(document, "price-chart").children.filter(child =>
-    child.tagName === "CIRCLE" && child.getAttribute("data-series-index") === "0",
+  const seriesNodes = element(document, "price-chart").children.filter(child =>
+    (child.tagName === "PATH" || child.tagName === "CIRCLE")
+    && child.getAttribute("data-series-index") === "0",
   );
+  const seriesLines = seriesNodes.filter(node => node.tagName === "PATH");
+  const seriesMarkers = seriesNodes.filter(node => node.tagName === "CIRCLE");
 
   assert.equal(button?.tagName, "BUTTON");
   assert.equal(button?.getAttribute("type"), "button");
   assert.equal(button?.getAttribute("aria-pressed"), "true");
   assert.equal(button?.getAttribute("aria-label"), "Toggle Listing total · current listed price");
-  assert.ok(seriesPoints.length > 0);
-  assert.ok(seriesPoints.every(point => point.getAttribute("hidden") === null));
+  assert.ok(seriesLines.length > 0, "the selected series includes at least one SVG path");
+  assert.ok(seriesMarkers.length > 0, "the selected series includes at least one SVG marker");
+  assert.doesNotMatch(button?.textContent ?? "", /Shown|Hidden/);
+  assert.ok(seriesNodes.every(node => node.getAttribute("hidden") === null));
   button?.click();
   assert.equal(button?.getAttribute("aria-pressed"), "false");
-  assert.match(button?.textContent ?? "", /Hidden/);
-  assert.ok(seriesPoints.every(point => point.getAttribute("hidden") !== null));
+  assert.doesNotMatch(button?.textContent ?? "", /Shown|Hidden/);
+  assert.ok(seriesNodes.every(node => node.getAttribute("hidden") !== null));
   button?.click();
   assert.equal(button?.getAttribute("aria-pressed"), "true");
-  assert.ok(seriesPoints.every(point => point.getAttribute("hidden") === null));
+  assert.doesNotMatch(button?.textContent ?? "", /Shown|Hidden/);
+  assert.ok(seriesNodes.every(node => node.getAttribute("hidden") === null));
 });
 
 test("each visible series has at most one marker per UTC day and keeps the latest observation", async () => {

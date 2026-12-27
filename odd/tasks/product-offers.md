@@ -23,7 +23,7 @@ need to find a way to mark when a product is in some type of discount.
 ```text
 3. If possible, plot those Moving-avgs in the graphs.
 
-we want the graph to take all the width, or to somehow use the white space besides the graph. the MAs lines to be slightly transparent. Clicking the references below the graph to disable the lines so we can see less info if we feel like.
+Use the full available chart width. Make the MAs lines slightly transparent. The line/marker visibility toggles below the graph must actually toggle the corresponding graph lines and markers. Preserve accessible button state, but remove visible “Shown”/“Hidden” status text. Do not add explanatory UI copy and preserve the existing no-extra-copy constraints.
 ```
 
 ### S5 — Separate offer and per-unit graphs
@@ -61,9 +61,9 @@ Refresh is separate"
 
 - T1 [S1, S2] — Add product offer status and a “show offers only” filter. Route: `/product-explorer` product list/filter. Commit: `ea22a5a`.
 - T2 [S3, S6] — Implement offer classification from the requested 7- or 14-day moving average, using the most recent observation per day. Route: `/product-explorer` price-history/offer calculation. Commit: `ea22a5a`, `43db6ab`.
-- T3 [S4, S5, S6] — Keep the product list and widen the detail chart (using adjacent whitespace where needed); plot moving averages with slightly transparent lines, show the amount in each dot's popup, let the references below the graph toggle their lines, and render at most one dot per visible series per day. Use clear, distinct chart-series labels for listing totals, offer totals, calculated per-item offers, normalized unit-basis values, and the 7-day and 14-day moving averages. Route: `/product-explorer` graphs. Commit: `ea22a5a`, `296c1418f965e47d5fc9785277adc002b13ff261`.
+- T3 [S4, S5, S6] — Keep the product list and widen the detail chart (using adjacent whitespace where needed); plot moving averages with slightly transparent lines, show the amount in each dot's popup, let the references below the graph toggle their lines, and render at most one dot per visible series per day. Use clear, distinct chart-series labels for listing totals, offer totals, calculated per-item offers, normalized unit-basis values, and the 7-day and 14-day moving averages. Route: `/product-explorer` graphs. Prior evidence: `ea22a5a`, `296c1418f965e47d5fc9785277adc002b13ff261`. Follow-up: pending — verify line/marker toggles actually affect graph lines and markers, the chart uses the full available width, and visible Shown/Hidden status text is removed while accessible button state remains.
 - T4 [S7] — Remove all UI copy specified in S7, including the two original strings and all four strings from the new request (including the multiline snapshot block). Route: `/product-explorer` UI copy. Commit: `ea22a5a`, `296c1418f965e47d5fc9785277adc002b13ff261`.
-- T5 [S2, S3, S4, S5, S6, S7] — Add focused checks for offer filtering/classification, one daily marker per visible series, graph width/use of adjacent whitespace, moving-average opacity, dot amount popups, reference-line toggles, graph separation, and removal of all copy specified in S7; verify clear, distinct chart-series labels for listing totals, offer totals, calculated per-item offers, normalized unit-basis values, and the 7-day and 14-day moving averages. Route: `/product-explorer` behavior and UI tests. Commit: `ea22a5a`, `43db6ab`, `296c1418f965e47d5fc9785277adc002b13ff261`.
+- T5 [S2, S3, S4, S5, S6, S7] — Add focused checks for offer filtering/classification, one daily marker per visible series, graph width/use of adjacent whitespace, moving-average opacity, dot amount popups, reference-line toggles, graph separation, and removal of all copy specified in S7; verify clear, distinct chart-series labels for listing totals, offer totals, calculated per-item offers, normalized unit-basis values, and the 7-day and 14-day moving averages. Route: `/product-explorer` behavior and UI tests. Prior evidence: `ea22a5a`, `43db6ab`, `296c1418f965e47d5fc9785277adc002b13ff261`. Follow-up: pending — add focused checks for effective line/marker toggles, full available chart width, no visible Shown/Hidden status text, and preserved accessible button state.
 
 ## Log
 
@@ -104,4 +104,11 @@ Keep list; widen detail chart
 One per visible series per day
 Targeted graph + copy pass
 F2 chart-series label clarity included; F5/F6 out of scope
+```
+
+L4:
+```text
+The line toggles below the graph don't toggle the lines in the graph.
+The graph still does not use the full available width.
+Remove the "hidden / shown" text, we don't need it.
 ```
