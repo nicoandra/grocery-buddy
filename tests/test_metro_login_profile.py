@@ -268,3 +268,33 @@ class MetroLoginProfileTests(unittest.TestCase):
                     )
                     self.assertNotEqual(result.returncode, 0)
                     self.assertFalse(capture.exists(), result.stderr)
+
+    def test_make_default_and_help_print_usage_without_running_commands(self):
+        repository_root = Path(__file__).parents[1]
+        help_result = subprocess.run(
+            ["make", "help"], cwd=repository_root, capture_output=True, text=True, check=False,
+        )
+        default_result = subprocess.run(
+            ["make"], cwd=repository_root, capture_output=True, text=True, check=False,
+        )
+
+        self.assertEqual(help_result.returncode, 0, help_result.stderr)
+        self.assertEqual(default_result.returncode, 0, default_result.stderr)
+        self.assertEqual(default_result.stdout, help_result.stdout)
+        guide = help_result.stdout
+        for command in (
+            "make install", "make metro-login-profile", "make monitor-refresh",
+            "make monitor-api -> http://127.0.0.1:8765",
+            "make wishlist-api -> http://127.0.0.1:8766", "wishlist/simulated-cart API",
+            "npm --prefix web run dev",
+            "http://127.0.0.1:5173/product-explorer", "Node >=22.13", "Ctrl-C",
+            "make monitor-api-stop", "make test-deps", "make test", "make test-storage",
+            "make check-metro-fixtures", "make monitor-seed-fixtures", "make monitor-list",
+            "make monitor-history PRODUCT_CODE=", "make metro-session-check",
+        ):
+            with self.subTest(command=command):
+                self.assertIn(command, guide)
+        self.assertIn("[y/N]", guide)
+        self.assertIn("live Metro refresh", guide)
+        self.assertNotIn("python3 -m venv", guide)
+        self.assertNotIn("pip install", guide)

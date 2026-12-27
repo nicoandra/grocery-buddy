@@ -2,7 +2,31 @@ PYTHON ?= .venv/bin/python
 GROCERY ?= .venv/bin/grocery
 DB_PATH ?= .local/metro-monitor.sqlite3
 
-.PHONY: install test-deps test test-storage check-metro-fixtures monitor-seed-fixtures monitor-list monitor-history monitor-api monitor-api-stop wishlist-api monitor-refresh metro-login-profile metro-session-check
+.DEFAULT_GOAL := help
+.PHONY: help install test-deps test test-storage check-metro-fixtures monitor-seed-fixtures monitor-list monitor-history monitor-api monitor-api-stop wishlist-api monitor-refresh metro-login-profile metro-session-check
+
+help:
+	@printf '%s\n' \
+	  'Grocery development guide' \
+	  '' \
+	  'Quick start (use separate terminals for the APIs and UI):' \
+	  '  1. Install the app and Metro dependencies: make install' \
+	  '  2. Optional: log in to Metro with make metro-login-profile, then refresh with make monitor-refresh.' \
+	  '     The refresh is an explicit live Metro refresh and prompts [y/N].' \
+	  '  3. Start each API in a separate terminal:' \
+	  '     make monitor-api -> http://127.0.0.1:8765' \
+	  '     make wishlist-api -> http://127.0.0.1:8766 (wishlist/simulated-cart API)' \
+	  '  4. Start the UI: npm --prefix web run dev' \
+	  '     Open http://127.0.0.1:5173/product-explorer (web UI requires Node >=22.13).' \
+	  '  Stop foreground services with Ctrl-C; stop the managed monitor server with make monitor-api-stop.' \
+	  '' \
+	  'Other commands:' \
+	  '  make help                  Print this guide.' \
+	  '  Testing: make test-deps installs pytest; make test runs all tests; make test-storage runs storage tests.' \
+	  '  Fixtures: make check-metro-fixtures validates JSON; make monitor-seed-fixtures seeds the local database.' \
+	  '  Monitor: make monitor-list lists products; make monitor-history PRODUCT_CODE=<code> shows price history.' \
+	  '  Metro: make metro-session-check confirms and checks the dedicated session.' \
+	  '  Set DB_PATH=<path> to use a different local monitor database.'
 
 install:
 	python3 -m venv .venv
