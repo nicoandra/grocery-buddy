@@ -537,6 +537,16 @@ function chartSeriesKey(item: ChartPriceSeries): string {
   return `${item.kind}:${item.label}`;
 }
 
+const chartRenderCallbacks = new WeakMap<SVGSVGElement, () => void>();
+const chartResizeObservers = new WeakMap<SVGSVGElement, ResizeObserver>();
+
+function observeChartSize(chart: SVGSVGElement): void {
+  if (typeof ResizeObserver === "undefined" || chartResizeObservers.has(chart)) return;
+  const observer = new ResizeObserver(() => chartRenderCallbacks.get(chart)?.());
+  chartResizeObservers.set(chart, observer);
+  observer.observe(chart);
+}
+
 function renderChartLegend(
   legend: HTMLUListElement,
   series: readonly ChartPriceSeries[],
@@ -580,6 +590,7 @@ function renderPriceChart(
   display: ChartDisplay,
   noDataMessage: string,
 ): void {
+  chartRenderCallbacks.set(display.chart, () => renderPriceChart(product, historyLength, series, display, noDataMessage));
   const points = series.flatMap(item => item.segments.flat());
   if (!points.length) {
     showPriceChartMessage(display, historyLength ? noDataMessage : "No price observations are recorded for this product.");
@@ -604,8 +615,18 @@ function renderPriceChart(
   let maxPrice = highest + padding;
   if (maxPrice <= minPrice) maxPrice = minPrice + 100;
 
+  display.chart.replaceChildren();
+  setChartVisibility(display.chart, true);
+  observeChartSize(display.chart);
+  const { width: renderedWidth, height: renderedHeight } = display.chart.getBoundingClientRect();
+  const viewBoxHeight = 240;
+  const viewBoxWidth = renderedWidth > 0 && renderedHeight > 0
+    ? renderedWidth * viewBoxHeight / renderedHeight
+    : 760;
+  display.chart.setAttribute("viewBox", `0 0 ${viewBoxWidth} ${viewBoxHeight}`);
+
   const left = 64;
-  const right = 752;
+  const right = Math.max(left + 1, viewBoxWidth - 8);
   const top = 16;
   const bottom = 190;
   const x = (timestamp: number): number => firstTime === lastTime
@@ -614,8 +635,6 @@ function renderPriceChart(
   const y = (priceMinor: number): number => bottom - (priceMinor - minPrice) / (maxPrice - minPrice) * (bottom - top);
   const latestPoint = series.find(item => item.kind === "listing")?.segments.flat().at(-1);
 
-  display.chart.replaceChildren();
-  setChartVisibility(display.chart, true);
   display.chart.setAttribute("aria-label", `${product.name} · ${display.title}`);
   const title = svgElement("title", { id: display.titleId });
   title.textContent = `${product.name} · ${display.title}`;

@@ -23,7 +23,7 @@ need to find a way to mark when a product is in some type of discount.
 ```text
 3. If possible, plot those Moving-avgs in the graphs.
 
-Use the full available chart width. Make the MAs lines slightly transparent. The line/marker visibility toggles below the graph must actually toggle the corresponding graph lines and markers. Preserve accessible button state, but remove visible “Shown”/“Hidden” status text. Do not add explanatory UI copy and preserve the existing no-extra-copy constraints.
+Use the full available chart width without non-uniformly stretching the plot: preserve plot proportions and keep markers circular at desktop and mobile sizes. Make the MAs lines slightly transparent. The line/marker visibility toggles below the graph must actually toggle the corresponding graph lines and markers. Preserve accessible legend/button state, but remove visible “Shown”/“Hidden” status text. Do not add explanatory UI copy and preserve the existing no-extra-copy constraints.
 ```
 
 ### S5 — Separate offer and per-unit graphs
@@ -61,9 +61,9 @@ Refresh is separate"
 
 - T1 [S1, S2] — Add product offer status and a “show offers only” filter. Route: `/product-explorer` product list/filter. Commit: `ea22a5a`.
 - T2 [S3, S6] — Implement offer classification from the requested 7- or 14-day moving average, using the most recent observation per day. Route: `/product-explorer` price-history/offer calculation. Commit: `ea22a5a`, `43db6ab`.
-- T3 [S4, S5, S6] — Keep the product list and widen the detail chart (using adjacent whitespace where needed); plot moving averages with slightly transparent lines, show the amount in each dot's popup, let the references below the graph toggle their lines, and render at most one dot per visible series per day. Use clear, distinct chart-series labels for listing totals, offer totals, calculated per-item offers, normalized unit-basis values, and the 7-day and 14-day moving averages. Route: `/product-explorer` graphs. Prior evidence: `ea22a5a`, `296c1418f965e47d5fc9785277adc002b13ff261`. Follow-up: verified against code commit `6d612aa` — desktop/mobile screenshots verified full-width plots; live browser verified all six series hide/restore both SVG paths and markers; visible Shown/Hidden text is absent; native review approved.
+- T3 [S4, S5, S6] — Keep the product list and widen the detail chart (using adjacent whitespace where needed); plot moving averages with slightly transparent lines, show the amount in each dot's popup, let the references below the graph toggle their lines, and render at most one dot per visible series per day. Use clear, distinct chart-series labels for listing totals, offer totals, calculated per-item offers, normalized unit-basis values, and the 7-day and 14-day moving averages. Route: `/product-explorer` graphs. Prior evidence: `ea22a5a`, `296c1418f965e47d5fc9785277adc002b13ff261`. Prior follow-up evidence: verified against code commit `6d612aa` — desktop/mobile screenshots verified full-width plots; live browser verified all six series hide/restore both SVG paths and markers; visible Shown/Hidden text is absent; native review approved. New follow-up: pending — use the full available chart width without non-uniform stretching and preserve plot proportions and circular markers at desktop/mobile sizes.
 - T4 [S7] — Remove all UI copy specified in S7, including the two original strings and all four strings from the new request (including the multiline snapshot block). Route: `/product-explorer` UI copy. Commit: `ea22a5a`, `296c1418f965e47d5fc9785277adc002b13ff261`.
-- T5 [S2, S3, S4, S5, S6, S7] — Add focused checks for offer filtering/classification, one daily marker per visible series, graph width/use of adjacent whitespace, moving-average opacity, dot amount popups, reference-line toggles, graph separation, and removal of all copy specified in S7; verify clear, distinct chart-series labels for listing totals, offer totals, calculated per-item offers, normalized unit-basis values, and the 7-day and 14-day moving averages. Route: `/product-explorer` behavior and UI tests. Prior evidence: `ea22a5a`, `43db6ab`, `296c1418f965e47d5fc9785277adc002b13ff261`. Follow-up: verified against code commit `6d612aa` — `cd web && npm test` passed 39/39; build and diff checks passed; parent browser verification plus independent verifier passed affected S4–S7 and T3/T5; regression now asserts PATH and CIRCLE toggle in both directions.
+- T5 [S2, S3, S4, S5, S6, S7] — Add focused checks for offer filtering/classification, one daily marker per visible series, graph width/use of adjacent whitespace, moving-average opacity, dot amount popups, reference-line toggles, graph separation, and removal of all copy specified in S7; verify clear, distinct chart-series labels for listing totals, offer totals, calculated per-item offers, normalized unit-basis values, and the 7-day and 14-day moving averages. Route: `/product-explorer` behavior and UI tests. Prior evidence: `ea22a5a`, `43db6ab`, `296c1418f965e47d5fc9785277adc002b13ff261`. Prior follow-up evidence: verified against code commit `6d612aa` — `cd web && npm test` passed 39/39; build and diff checks passed; parent browser verification plus independent verifier passed affected S4–S7 and T3/T5; regression now asserts PATH and CIRCLE toggle in both directions. New follow-up: pending — add/verify responsive checks for full-width plots without non-uniform stretching, preserved plot proportions, and circular markers at desktop/mobile sizes.
 
 ## Log
 
@@ -111,4 +111,9 @@ L4:
 The line toggles below the graph don't toggle the lines in the graph.
 The graph still does not use the full available width.
 Remove the "hidden / shown" text, we don't need it.
+```
+
+L5:
+```text
+the plots are just stretched, they don't look good; they lost ratio. ie the circles are not circles anymore
 ```

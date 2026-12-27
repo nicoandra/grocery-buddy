@@ -28,6 +28,7 @@ class FakeElement {
     this.value = this.attributes.get("value") ?? "";
     this.dataset = {};
     this.style = {};
+    this.boundingClientRect = { width: 760, height: 218 };
     this.classList = {
       toggle: name => {
         const classes = new Set(this.className.split(/\s+/).filter(Boolean));
@@ -92,6 +93,35 @@ class FakeElement {
 
   querySelector() {
     return null;
+  }
+
+  getBoundingClientRect() {
+    return this.boundingClientRect;
+  }
+
+  setBoundingClientRect(width, height) {
+    this.boundingClientRect = { width, height };
+  }
+}
+
+const resizeObservers = new Set();
+
+class FakeResizeObserver {
+  constructor(callback) {
+    this.callback = callback;
+    this.targets = new Set();
+  }
+
+  observe(target) {
+    this.targets.add(target);
+    resizeObservers.add(this);
+  }
+
+  trigger() {
+    this.callback([...this.targets].map(target => ({
+      target,
+      contentRect: target.getBoundingClientRect(),
+    })), this);
   }
 }
 
@@ -357,15 +387,26 @@ async function settle() {
   await new Promise(resolve => setImmediate(resolve));
 }
 
-async function mount(options) {
+async function mount(options, chartViewport = { width: 760, height: 218 }) {
   const document = makeDocument();
+  resizeObservers.clear();
+  for (const id of ["price-chart", "unit-price-chart"]) {
+    element(document, id).setBoundingClientRect(chartViewport.width, chartViewport.height);
+  }
   const apis = createApis(options);
   globalThis.document = document;
   globalThis.fetch = apis.fetch;
+  globalThis.ResizeObserver = FakeResizeObserver;
   const source = `${mainSource}\n//# sourceURL=product-flow-${++mountNumber}.mjs`;
   await import(`data:text/javascript;base64,${Buffer.from(source).toString("base64")}`);
   await settle();
-  return { document, apis };
+  return {
+    document,
+    apis,
+    resizeCharts() {
+      for (const observer of resizeObservers) observer.trigger();
+    },
+  };
 }
 
 function element(document, id) {
@@ -618,7 +659,30 @@ test("Product Explorer keeps explicit multi-buy totals distinct in current and h
   assert.equal(apis.offerBatches().length, 0);
 });
 
-test("detail charts expand into panel whitespace and keep normalized unit prices separate", async () => {
+function assertChartViewportAspect(document, width, height) {
+  const expectedViewBoxWidth = width * 240 / height;
+  for (const id of ["price-chart", "unit-price-chart"]) {
+    const chart = element(document, id);
+    const [minX, minY, viewBoxWidth, viewBoxHeight] = chart.getAttribute("viewBox").split(" ").map(Number);
+    const axis = chart.children.find(child => child.getAttribute("class") === "chart-axis");
+    const markers = chart.children.filter(child => child.tagName === "CIRCLE");
+
+    assert.equal(minX, 0);
+    assert.equal(minY, 0);
+    assert.equal(viewBoxHeight, 240);
+    assert.ok(Math.abs(viewBoxWidth - expectedViewBoxWidth) < 0.01, `${id} viewBox matches its rendered viewport aspect`);
+    assert.notEqual(chart.getAttribute("preserveAspectRatio"), "none");
+    assert.equal(axis?.getAttribute("x1"), "64");
+    assert.ok(Math.abs(Number(axis?.getAttribute("x2")) - (viewBoxWidth - 8)) < 0.01, `${id} plot bounds use the responsive width`);
+    assert.ok(markers.length > 0, `${id} has circular markers to verify`);
+
+    const scaleX = width / viewBoxWidth;
+    const scaleY = height / viewBoxHeight;
+    assert.ok(Math.abs(scaleX - scaleY) < 0.000001, `${id} marker width and height use the same scale`);
+  }
+}
+
+test("detail charts match desktop and mobile viewport aspects and recalculate after resize", async () => {
   const unitBasisOption = {
     total_price: 5,
     min_quantity: 1,
@@ -626,7 +690,9 @@ test("detail charts expand into panel whitespace and keep normalized unit prices
     unit_price_basis: { quantity: 100, unit: "g" },
     expires_at: null,
   };
-  const { document } = await mount({
+  const desktopViewport = { width: 1180, height: 218 };
+  const mobileViewport = { width: 360, height: 190 };
+  const { document, resizeCharts } = await mount({
     monitorHistory: [{
       current_price_minor: 500,
       regular_price_minor: null,
@@ -644,23 +710,21 @@ test("detail charts expand into panel whitespace and keep normalized unit prices
       observed_at: "2025-04-02T12:00:00Z",
       price_options: [unitBasisOption],
     }],
-  });
+  }, desktopViewport);
 
-  const chartGeometry = ["price-chart", "unit-price-chart"].map(id => {
-    const chart = element(document, id);
-    const axis = chart.children.find(child => child.getAttribute("class") === "chart-axis");
-    return {
-      viewBox: chart.getAttribute("viewBox"),
-      preserveAspectRatio: chart.getAttribute("preserveAspectRatio"),
-      axisLeft: axis?.getAttribute("x1"),
-      axisRight: axis?.getAttribute("x2"),
-    };
-  });
+  assertChartViewportAspect(document, desktopViewport.width, desktopViewport.height);
+  const desktopViewBoxes = ["price-chart", "unit-price-chart"].map(id => element(document, id).getAttribute("viewBox"));
+  for (const id of ["price-chart", "unit-price-chart"]) {
+    element(document, id).setBoundingClientRect(mobileViewport.width, mobileViewport.height);
+  }
+  resizeCharts();
 
-  assert.deepEqual(chartGeometry, [
-    { viewBox: "0 0 760 240", preserveAspectRatio: "none", axisLeft: "64", axisRight: "752" },
-    { viewBox: "0 0 760 240", preserveAspectRatio: "none", axisLeft: "64", axisRight: "752" },
-  ]);
+  assertChartViewportAspect(document, mobileViewport.width, mobileViewport.height);
+  assert.notDeepEqual(
+    ["price-chart", "unit-price-chart"].map(id => element(document, id).getAttribute("viewBox")),
+    desktopViewBoxes,
+    "both viewBoxes are recalculated when the rendered viewport changes",
+  );
   assert.match(stylesCss, /\.chart-wrap\s*\{[^}]*width:\s*calc\(100% \+ 24px\);[^}]*margin-inline:\s*-12px;/s);
   assert.match(stylesCss, /\.chart-svg\s*\{[^}]*width:\s*100%;/s);
 });
