@@ -44,11 +44,11 @@ Not a price paid"
 
 ## Tasks
 
-- T1 [S1, S2] — Add product offer status and a “show offers only” filter. Route: `/product-explorer` product list/filter. Commit: pending.
-- T2 [S3, S6] — Implement offer classification from the requested 7- or 14-day moving average, using the most recent observation per day. Route: `/product-explorer` price-history/offer calculation. Commit: pending.
-- T3 [S4, S5, S6] — Plot moving averages where supported, show offer prices in one graph, and keep the actual by-unit (`100g`) price in a separate graph; use the most recent observation per day. Route: `/product-explorer` graphs. Commit: pending.
-- T4 [S7] — Remove the two specified UI text items. Route: `/product-explorer` UI copy. Commit: pending.
-- T5 [S2, S3, S4, S5, S6, S7] — Add focused checks for offer filtering/classification, daily observation selection, graph separation, and specified UI copy removal. Route: `/product-explorer` behavior and UI tests. Commit: pending.
+- T1 [S1, S2] — Add product offer status and a “show offers only” filter. Route: `/product-explorer` product list/filter. Commit: `ea22a5a`.
+- T2 [S3, S6] — Implement offer classification from the requested 7- or 14-day moving average, using the most recent observation per day. Route: `/product-explorer` price-history/offer calculation. Commit: `ea22a5a`, `43db6ab`.
+- T3 [S4, S5, S6] — Plot moving averages where supported, show offer prices in one graph, and keep the actual by-unit (`100g`) price in a separate graph; use the most recent observation per day. Route: `/product-explorer` graphs. Commit: `ea22a5a`.
+- T4 [S7] — Remove the two specified UI text items. Route: `/product-explorer` UI copy. Commit: `ea22a5a`.
+- T5 [S2, S3, S4, S5, S6, S7] — Add focused checks for offer filtering/classification, daily observation selection, graph separation, and specified UI copy removal. Route: `/product-explorer` behavior and UI tests. Commit: `ea22a5a`, `43db6ab`.
 
 ## Log
 
