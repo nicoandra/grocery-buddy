@@ -434,7 +434,9 @@ export function buildChartPriceSeries(history: readonly PriceObservation[]): Cha
   const dailyHistory = deduplicateObservationsByUtcDay(history);
   const series: ChartPriceSeries[] = [];
   const listingSegments = buildChartSegments(dailyHistory);
-  if (listingSegments.length) series.push({ kind: "listing", label: "Current listed price", segments: listingSegments });
+  if (listingSegments.length) {
+    series.push({ kind: "listing", label: "Listing total · current listed price", segments: listingSegments });
+  }
 
   const optionBaseKey = (option: PriceOption): string => JSON.stringify([
     option.min_quantity,
@@ -473,7 +475,7 @@ export function buildChartPriceSeries(history: readonly PriceObservation[]): Cha
     const unitLabel = slot.minQuantity === 1 ? "unit" : "units";
     const quantityLabel = `Min. buy ${slot.minQuantity} ${unitLabel}`;
     const basisLabel = slot.unitPriceBasis
-      ? ` · explicit unit basis ${slot.unitPriceBasis.quantity} ${slot.unitPriceBasis.unit}`
+      ? ` · offer basis ${slot.unitPriceBasis.quantity} ${slot.unitPriceBasis.unit}`
       : "";
     const optionLabel = (maximumOccurrences.get(slot.baseKey) ?? 0) > 1
       ? ` · option ${slot.occurrence + 1}`
@@ -505,7 +507,7 @@ export function buildChartPriceSeries(history: readonly PriceObservation[]): Cha
       return segments;
     };
     const totalKind = slot.minQuantity === 1 ? "option-total" : "offer-total";
-    const totalLabel = `${slot.minQuantity === 1 ? "Option total" : "Offer total"} · ${quantityLabel}${basisLabel}${optionLabel}`;
+    const totalLabel = `${slot.minQuantity === 1 ? "Single-unit option total" : "Offer total"} · ${quantityLabel}${basisLabel}${optionLabel}`;
     const totalSegments = optionSegments(option => option.total_price);
     if (totalSegments.length) series.push({ kind: totalKind, label: totalLabel, segments: totalSegments });
 
@@ -514,7 +516,7 @@ export function buildChartPriceSeries(history: readonly PriceObservation[]): Cha
       if (perUnitSegments.length) {
         series.push({
           kind: "offer-per-item",
-          label: `Calculated offer price / unit · ${quantityLabel}${basisLabel}${optionLabel}`,
+          label: `Calculated per-item offer · ${quantityLabel}${basisLabel}${optionLabel}`,
           segments: perUnitSegments,
         });
       }
@@ -524,7 +526,7 @@ export function buildChartPriceSeries(history: readonly PriceObservation[]): Cha
       if (basisSegments.length) {
         series.push({
           kind: "explicit-unit-basis",
-          label: `Explicit unit basis · ${slot.unitPriceBasis.quantity} ${slot.unitPriceBasis.unit} · ${quantityLabel}${optionLabel}`,
+          label: `Normalized unit-basis price · ${slot.unitPriceBasis.quantity} ${slot.unitPriceBasis.unit} · ${quantityLabel}${optionLabel}`,
           segments: basisSegments,
         });
       }

@@ -495,6 +495,8 @@ type ChartDisplay = {
   titleId: string;
   descriptionId: string;
   title: string;
+  productKey: string | null;
+  hiddenSeries: Set<string>;
 };
 
 const listingChartDisplay: ChartDisplay = {
@@ -503,7 +505,9 @@ const listingChartDisplay: ChartDisplay = {
   empty: chartEmpty,
   titleId: "chart-title",
   descriptionId: "chart-description",
-  title: "Product listing, offer, and moving-average price history",
+  title: "Listing and offer totals with moving averages",
+  productKey: null,
+  hiddenSeries: new Set(),
 };
 const unitPriceChartDisplay: ChartDisplay = {
   chart: unitPriceChart,
@@ -511,7 +515,9 @@ const unitPriceChartDisplay: ChartDisplay = {
   empty: unitPriceChartEmpty,
   titleId: "unit-price-chart-title",
   descriptionId: "unit-price-chart-description",
-  title: "Explicit normalized unit-basis price history",
+  title: "Normalized unit-basis price history",
+  productKey: null,
+  hiddenSeries: new Set(),
 };
 
 function showPriceChartMessage(display: ChartDisplay, message: string): void {
@@ -527,14 +533,44 @@ function showChartMessage(message: string): void {
   showPriceChartMessage(unitPriceChartDisplay, message);
 }
 
-function renderChartLegend(legend: HTMLUListElement, series: readonly ChartPriceSeries[]): void {
+function chartSeriesKey(item: ChartPriceSeries): string {
+  return `${item.kind}:${item.label}`;
+}
+
+function renderChartLegend(
+  legend: HTMLUListElement,
+  series: readonly ChartPriceSeries[],
+  display: ChartDisplay,
+  seriesNodes: ReadonlyMap<number, readonly SVGElement[]>,
+): void {
   legend.replaceChildren();
   series.forEach((item, index) => {
     const entry = document.createElement("li");
+    const seriesKey = chartSeriesKey(item);
+    const isVisible = !display.hiddenSeries.has(seriesKey);
+    const button = document.createElement("button");
+    button.setAttribute("type", "button");
+    button.className = "chart-legend-toggle";
+    button.setAttribute("aria-label", `Toggle ${item.label}`);
+    button.setAttribute("aria-pressed", String(isVisible));
     const swatch = textElement("span", "chart-legend-swatch", "");
     swatch.setAttribute("aria-hidden", "true");
     swatch.style.backgroundColor = chartColors[index % chartColors.length];
-    entry.append(swatch, textElement("span", "chart-legend-label", item.label));
+    const state = textElement("span", "chart-legend-state", isVisible ? "Shown" : "Hidden");
+    const label = textElement("span", "chart-legend-label", item.label);
+    button.append(swatch, label, state);
+    button.addEventListener("click", () => {
+      const showSeries = button.getAttribute("aria-pressed") !== "true";
+      if (showSeries) display.hiddenSeries.delete(seriesKey);
+      else display.hiddenSeries.add(seriesKey);
+      button.setAttribute("aria-pressed", String(showSeries));
+      state.textContent = showSeries ? "Shown" : "Hidden";
+      for (const node of seriesNodes.get(index) ?? []) {
+        if (showSeries) node.removeAttribute("hidden");
+        else node.setAttribute("hidden", "");
+      }
+    });
+    entry.append(button);
     legend.append(entry);
   });
 }
@@ -570,8 +606,8 @@ function renderPriceChart(
   let maxPrice = highest + padding;
   if (maxPrice <= minPrice) maxPrice = minPrice + 100;
 
-  const left = 112;
-  const right = 704;
+  const left = 88;
+  const right = 744;
   const top = 16;
   const bottom = 190;
   const x = (timestamp: number): number => firstTime === lastTime
@@ -582,12 +618,11 @@ function renderPriceChart(
 
   display.chart.replaceChildren();
   setChartVisibility(display.chart, true);
-  renderChartLegend(display.legend, series);
   display.chart.setAttribute("aria-label", `${product.name} · ${display.title}`);
   const title = svgElement("title", { id: display.titleId });
   title.textContent = `${product.name} · ${display.title}`;
   const description = svgElement("desc", { id: display.descriptionId });
-  description.textContent = `${points.length} price points are plotted across ${series.map(item => item.label).join(", ")}. Each series keeps its price basis in its label.`;
+  description.textContent = `${points.length} price points are plotted across ${series.map(item => item.label).join(", ")}. Use the series controls below the chart to show or hide each line and its markers.`;
   display.chart.append(title, description);
 
   for (let tick = 0; tick <= 4; tick++) {
@@ -611,15 +646,27 @@ function renderPriceChart(
     display.chart.append(lastLabel);
   }
 
+  const seriesNodes = new Map<number, SVGElement[]>();
   series.forEach((item, seriesIndex) => {
     const color = chartColors[seriesIndex % chartColors.length];
+    const seriesKey = chartSeriesKey(item);
+    const isVisible = !display.hiddenSeries.has(seriesKey);
+    const nodes: SVGElement[] = [];
     for (const segment of item.segments) {
       if (segment.length < 2) continue;
       const path = segment.map((point, index) => `${index === 0 ? "M" : "L"}${x(point.timestamp).toFixed(2)} ${y(point.priceMinor).toFixed(2)}`).join(" ");
-      const line = svgElement("path", { class: "chart-line", d: path });
+      const isAverage = item.kind === "moving-average-7" || item.kind === "moving-average-14";
+      const line = svgElement("path", {
+        class: isAverage ? "chart-line chart-line-average" : "chart-line",
+        d: path,
+        "data-series-index": seriesIndex,
+      });
       line.style.stroke = color;
+      if (isAverage) line.style.opacity = "0.72";
       if (item.kind === "offer-total" || item.kind === "option-total") line.setAttribute("stroke-dasharray", "5 4");
-      if (item.kind === "moving-average-7" || item.kind === "moving-average-14") line.setAttribute("stroke-dasharray", "3 3");
+      if (isAverage) line.setAttribute("stroke-dasharray", "3 3");
+      if (!isVisible) line.setAttribute("hidden", "");
+      nodes.push(line);
       display.chart.append(line);
     }
     for (const point of item.segments.flat()) {
@@ -629,20 +676,34 @@ function renderPriceChart(
         cx: x(point.timestamp),
         cy: y(point.priceMinor),
         r: isLatestListing ? 4.5 : 3.2,
+        "data-series-index": seriesIndex,
+        "data-observed-day": new Date(point.timestamp).toISOString().slice(0, 10),
+        "data-observed-at": point.observedAt,
       });
       circle.style.stroke = isLatestListing ? "#fff" : color;
+      if (!isVisible) circle.setAttribute("hidden", "");
       const tooltip = svgElement("title", {});
-      tooltip.textContent = `${item.label} · ${formatObservedAt(point.observedAt)}: ${formatListingPrice(point.priceMinor, point.currency)}`;
+      tooltip.textContent = `${item.label} · Date: ${formatObservedAt(point.observedAt)} · Amount: ${formatListingPrice(point.priceMinor, point.currency)}`;
       circle.append(tooltip);
+      nodes.push(circle);
       display.chart.append(circle);
     }
+    seriesNodes.set(seriesIndex, nodes);
   });
+  renderChartLegend(display.legend, series, display, seriesNodes);
 
   display.empty.textContent = "";
   display.empty.hidden = true;
 }
 
 function renderChart(product: Product, history: readonly PriceObservation[]): void {
+  const productKey = `${product.store ?? ""}:${product.product_code}`;
+  for (const display of [listingChartDisplay, unitPriceChartDisplay]) {
+    if (display.productKey !== productKey) {
+      display.productKey = productKey;
+      display.hiddenSeries.clear();
+    }
+  }
   const series = buildChartPriceSeries(history);
   renderPriceChart(
     product,
@@ -1556,8 +1617,8 @@ async function loadProducts(): Promise<void> {
       .map(product => ({ ...product, isOffer: productHasOffer(product, []) }));
     await wishlistLoad;
     sourceStatus.textContent = wishlistApiAvailable
-      ? "Read-only monitor snapshot · local wishlist connected"
-      : "Read-only monitor snapshot · wishlist API unavailable";
+      ? "Monitor data · local wishlist connected"
+      : "Monitor data · wishlist API unavailable";
     offersOnlyInput.disabled = true;
     renderProductList();
     const histories = await Promise.all(products.map(async product => {

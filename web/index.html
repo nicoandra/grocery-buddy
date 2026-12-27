@@ -46,10 +46,6 @@
         </ul>
       </nav>
       <div class="sidebar-spacer"></div>
-      <div class="sidebar-note" aria-label="Read-only local snapshot. Refresh is a separate user-invoked task.">
-        <span class="status-dot" aria-hidden="true"></span>
-        <span class="sidebar-note-copy"><strong>Local snapshot</strong><small>Read-only data<br>Refresh is separate</small></span>
-      </div>
     </aside>
 
     <main class="main-content">
@@ -70,10 +66,6 @@
             <h1 id="page-title">Explore product prices</h1>
             <p class="page-subtitle">Browse captured listings and their observed price history.</p>
           </div>
-          <p class="heading-note">
-            <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 3.5 19 6v5.4c0 4.4-2.8 7.7-7 9.1-4.2-1.4-7-4.7-7-9.1V6l7-2.5Z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="m8.7 12 2.1 2.1 4.5-4.6" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
-            <span>Listing observations, not checkout totals</span>
-          </p>
         </section>
 
         <div class="workspace">
@@ -100,7 +92,6 @@
           <section class="panel detail-panel" aria-labelledby="selected-title">
             <div class="detail-top">
               <div class="detail-heading">
-                <p class="detail-kicker">Selected product · latest observation</p>
                 <h2 id="selected-title">Choose a product</h2>
                 <p id="selected-code" class="detail-format">Select a product from the list to load its history.</p>
               </div>
@@ -125,7 +116,7 @@
                 <span class="history-count" id="history-count" aria-live="polite"></span>
               </div>
               <div class="chart-wrap">
-                <svg class="chart-svg" id="price-chart" viewBox="0 0 720 240" role="img" aria-labelledby="chart-title chart-description" hidden>
+                <svg class="chart-svg" id="price-chart" viewBox="0 0 760 240" role="img" aria-labelledby="chart-title chart-description" hidden>
                   <title id="chart-title">Product listing, offer, and moving-average price history</title>
                   <desc id="chart-description">The chart will appear after a product is selected.</desc>
                 </svg>
@@ -134,7 +125,7 @@
               </div>
               <div class="chart-wrap unit-price-chart-wrap">
                 <h4 class="chart-subtitle">Explicit normalized unit-basis prices</h4>
-                <svg class="chart-svg" id="unit-price-chart" viewBox="0 0 720 240" role="img" aria-labelledby="unit-price-chart-title unit-price-chart-description" hidden>
+                <svg class="chart-svg" id="unit-price-chart" viewBox="0 0 760 240" role="img" aria-labelledby="unit-price-chart-title unit-price-chart-description" hidden>
                   <title id="unit-price-chart-title">Explicit normalized unit-basis price history</title>
                   <desc id="unit-price-chart-description">Explicit unit-basis prices will appear after a product is selected.</desc>
                 </svg>

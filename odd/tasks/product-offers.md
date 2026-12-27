@@ -22,16 +22,22 @@ need to find a way to mark when a product is in some type of discount.
 ### S4 — Moving-average graphs
 ```text
 3. If possible, plot those Moving-avgs in the graphs.
+
+we want the graph to take all the width, or to somehow use the white space besides the graph. the MAs lines to be slightly transparent. Clicking the references below the graph to disable the lines so we can see less info if we feel like.
 ```
 
 ### S5 — Separate offer and per-unit graphs
 ```text
 4. UI, show the "offer prices" (unit, total offer price as per min buy qty, unit-price-in offer) in one graph ; but in a SEPARATE graph the actual "by unit", ie "100g" price in a separate graph. If we don't split the graphs the comparison becomes harder to see.
+
+If possible to show a popup with the amount in the dots.
 ```
 
 ### S6 — Daily observation selection
 ```text
 5. Take into account only ONE observation per day, the most recent one.
+
+Render one dot per day max.
 ```
 
 ### S7 — UI copy removal
@@ -40,15 +46,24 @@ UI wise, remove:
 * "LISTING OBSERVATION
 Not a price paid"
 * "Wishlist add, edit, and remove actions never change monitor source membership."
+
+Remove:
+"Selected product · latest observation"
+"Listing observations, not checkout totals"
+"
+Local snapshot
+Read-only data
+Refresh is separate"
+"Read-only monitor snapshot"
 ```
 
 ## Tasks
 
 - T1 [S1, S2] — Add product offer status and a “show offers only” filter. Route: `/product-explorer` product list/filter. Commit: `ea22a5a`.
 - T2 [S3, S6] — Implement offer classification from the requested 7- or 14-day moving average, using the most recent observation per day. Route: `/product-explorer` price-history/offer calculation. Commit: `ea22a5a`, `43db6ab`.
-- T3 [S4, S5, S6] — Plot moving averages where supported, show offer prices in one graph, and keep the actual by-unit (`100g`) price in a separate graph; use the most recent observation per day. Route: `/product-explorer` graphs. Commit: `ea22a5a`.
-- T4 [S7] — Remove the two specified UI text items. Route: `/product-explorer` UI copy. Commit: `ea22a5a`.
-- T5 [S2, S3, S4, S5, S6, S7] — Add focused checks for offer filtering/classification, daily observation selection, graph separation, and specified UI copy removal. Route: `/product-explorer` behavior and UI tests. Commit: `ea22a5a`, `43db6ab`.
+- T3 [S4, S5, S6] — Keep the product list and widen the detail chart (using adjacent whitespace where needed); plot moving averages with slightly transparent lines, show the amount in each dot's popup, let the references below the graph toggle their lines, and render at most one dot per visible series per day. Use clear, distinct chart-series labels for listing totals, offer totals, calculated per-item offers, normalized unit-basis values, and the 7-day and 14-day moving averages. Route: `/product-explorer` graphs. Commit: `ea22a5a`, pending.
+- T4 [S7] — Remove all UI copy specified in S7, including the two original strings and all four strings from the new request (including the multiline snapshot block). Route: `/product-explorer` UI copy. Commit: `ea22a5a`, pending.
+- T5 [S2, S3, S4, S5, S6, S7] — Add focused checks for offer filtering/classification, one daily marker per visible series, graph width/use of adjacent whitespace, moving-average opacity, dot amount popups, reference-line toggles, graph separation, and removal of all copy specified in S7; verify clear, distinct chart-series labels for listing totals, offer totals, calculated per-item offers, normalized unit-basis values, and the 7-day and 14-day moving averages. Route: `/product-explorer` behavior and UI tests. Commit: `ea22a5a`, `43db6ab`, pending.
 
 ## Log
 
@@ -67,4 +82,26 @@ UI wise, remove:
 * "LISTING OBSERVATION
 Not a price paid"
 * "Wishlist add, edit, and remove actions never change monitor source membership."
+```
+
+L2:
+```text
+i'll need you to revisit the grocery tool. we want the graph to take all the width, or to somehow use the white space besides the graph. the MAs lines to be slightly transparent. If possible to show a popup with the amount in the dots. Render one dot per day max. Clicking the references below the graph to disable the lines so we can see less info if we feel like.
+
+Remove:
+"Selected product · latest observation"
+"Listing observations, not checkout totals"
+"
+Local snapshot
+Read-only data
+Refresh is separate"
+"Read-only monitor snapshot"
+```
+
+L3:
+```text
+Keep list; widen detail chart
+One per visible series per day
+Targeted graph + copy pass
+F2 chart-series label clarity included; F5/F6 out of scope
 ```
