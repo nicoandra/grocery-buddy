@@ -219,6 +219,22 @@
                 <div id="offer-history" aria-label="Historical offer batches"></div>
                 <p class="offer-footnote">Only the batch linked to the newest observation for this exact store/product can support target-total or savings readiness. Older batches remain historical.</p>
               </section>
+
+              <section class="simulated-cart" id="simulated-cart-panel" aria-labelledby="simulated-cart-title">
+                <h4 id="simulated-cart-title">Local simulated cart</h4>
+                <p class="simulated-cart-note">Simulation only. This does not change Metro’s cart or place an order.</p>
+                <p id="simulated-cart-status" role="status" aria-live="polite">Loading local simulated cart…</p>
+                <p class="wishlist-write-error" id="simulated-cart-error" role="alert" hidden></p>
+                <ul id="simulated-cart-items" aria-label="Items in the local simulated cart"></ul>
+                <div id="simulated-cart-quantity-choice" hidden>
+                  <label class="field-label" for="simulated-cart-quantity">Choose the effective quantity for this move</label>
+                  <select id="simulated-cart-quantity" aria-label="Choose effective simulated-cart quantity">
+                    <option value="">Choose a quantity</option>
+                  </select>
+                  <p class="quantity-unit">Matching offers imply different quantities. Choose before anything is saved to the local simulated cart.</p>
+                </div>
+                <button class="wishlist-save-button" id="simulated-cart-move-button" type="button" hidden>Move ready item to local simulated cart</button>
+              </section>
             </section>
           </section>
         </div>

@@ -68,6 +68,7 @@ type WishlistEntryData = {
 
 type WishlistIntentData = Pick<WishlistEntryData, "store" | "product_code" | "desired_quantity" | "mode" | "rules">;
 type ConfirmedOfferBatch = { batch_id: number; observation_id: number; store: string; product_code: string };
+type SimulatedCartItemData = { store: string; product_code: string; desired_quantity: number; effective_quantity: number };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
@@ -261,6 +262,12 @@ const offerWriteError = byId<HTMLParagraphElement>("offer-write-error");
 const offerSaveButton = byId<HTMLButtonElement>("offer-save");
 const currentOfferEvidence = byId<HTMLDivElement>("offer-current-evidence");
 const historicalOfferEvidence = byId<HTMLDivElement>("offer-history");
+const simulatedCartStatus = byId<HTMLParagraphElement>("simulated-cart-status");
+const simulatedCartError = byId<HTMLParagraphElement>("simulated-cart-error");
+const simulatedCartItemsElement = byId<HTMLUListElement>("simulated-cart-items");
+const simulatedCartQuantityChoice = byId<HTMLDivElement>("simulated-cart-quantity-choice");
+const simulatedCartQuantity = byId<HTMLSelectElement>("simulated-cart-quantity");
+const simulatedCartMoveButton = byId<HTMLButtonElement>("simulated-cart-move-button");
 const quantityUnit = byId<HTMLSpanElement>("quantity-unit");
 
 let products: Product[] = [];
@@ -277,6 +284,12 @@ let confirmedWishlistIntent: WishlistIntentData | null = null;
 let confirmedOfferBatch: ConfirmedOfferBatch | null = null;
 let isWishlistEditing = false;
 let wishlistWritePending = false;
+let simulatedCartItems: SimulatedCartItemData[] = [];
+let simulatedCartApiAvailable = false;
+let simulatedCartMovePending = false;
+let simulatedCartChoiceRequired = false;
+let eligibleSimulatedCartQuantities: number[] = [];
+let simulatedCartChoiceIdentity: string | null = null;
 
 async function getJson(path: string, signal?: AbortSignal): Promise<unknown> {
   const response = await fetch(`${API_ORIGIN}${path}`, {
@@ -797,7 +810,152 @@ function renderRuleEvidence(item: WishlistEntryData | null): void {
   }
 }
 
+function parseSimulatedCartItem(value: unknown): SimulatedCartItemData {
+  if (!isRecord(value)
+    || typeof value.store !== "string"
+    || typeof value.product_code !== "string"
+    || !Number.isSafeInteger(value.desired_quantity)
+    || (value.desired_quantity as number) < 1
+    || !Number.isSafeInteger(value.effective_quantity)
+    || (value.effective_quantity as number) < 1) {
+    throw new Error("The local simulated-cart API returned an invalid item.");
+  }
+  return {
+    store: value.store,
+    product_code: value.product_code,
+    desired_quantity: value.desired_quantity as number,
+    effective_quantity: value.effective_quantity as number,
+  };
+}
+
+function parseSimulatedCartItems(payload: unknown): SimulatedCartItemData[] {
+  if (!isRecord(payload) || !Array.isArray(payload.items)) {
+    throw new Error("The local simulated-cart API returned an invalid item list.");
+  }
+  return payload.items.map(parseSimulatedCartItem);
+}
+
+function clearSimulatedCartQuantityChoice(): void {
+  simulatedCartChoiceRequired = false;
+  eligibleSimulatedCartQuantities = [];
+  simulatedCartChoiceIdentity = null;
+  simulatedCartQuantity.replaceChildren(textElement("option", "", "Choose a quantity"));
+  simulatedCartQuantity.value = "";
+}
+
+function renderSimulatedCart(item: WishlistEntryData | null = activeWishlistItem): void {
+  simulatedCartItemsElement.replaceChildren();
+  if (!simulatedCartApiAvailable) {
+    simulatedCartStatus.textContent = "Local simulated cart is unavailable.";
+  } else if (!simulatedCartItems.length) {
+    simulatedCartStatus.textContent = "No items are currently in the local simulated cart.";
+    simulatedCartItemsElement.append(textElement("li", "", "No simulated-cart items saved locally."));
+  } else {
+    simulatedCartStatus.textContent = `${simulatedCartItems.length} item${simulatedCartItems.length === 1 ? "" : "s"} saved locally.`;
+    for (const cartItem of simulatedCartItems) {
+      const row = document.createElement("li");
+      row.textContent = `${cartItem.store} / ${cartItem.product_code} · desired quantity: ${cartItem.desired_quantity} · effective quantity: ${cartItem.effective_quantity}`;
+      simulatedCartItemsElement.append(row);
+    }
+  }
+  const ready = item !== null
+    && activeProduct !== null
+    && item.store === STORE_KEY
+    && item.product_code === activeProduct.product_code
+    && item.readiness.ready;
+  const identity = ready && item ? `${item.store}\u0000${item.product_code}` : null;
+  if (simulatedCartChoiceIdentity !== null && simulatedCartChoiceIdentity !== identity) {
+    clearSimulatedCartQuantityChoice();
+  }
+  simulatedCartQuantityChoice.hidden = !simulatedCartApiAvailable || !ready || !simulatedCartChoiceRequired;
+  simulatedCartMoveButton.hidden = !simulatedCartApiAvailable || !ready;
+  const selectedQuantity = Number(simulatedCartQuantity.value);
+  simulatedCartMoveButton.disabled = simulatedCartMovePending
+    || (simulatedCartChoiceRequired && !eligibleSimulatedCartQuantities.includes(selectedQuantity));
+}
+
+async function moveReadyItemToSimulatedCart(): Promise<void> {
+  if (!simulatedCartApiAvailable || !activeProduct || !activeWishlistItem
+    || !activeWishlistItem.readiness.ready || simulatedCartMovePending) return;
+
+  const savedItem = activeWishlistItem;
+  const requestBody: Record<string, unknown> = {};
+  if (simulatedCartChoiceRequired) {
+    const effectiveQuantity = Number(simulatedCartQuantity.value);
+    if (!eligibleSimulatedCartQuantities.includes(effectiveQuantity)) return;
+    requestBody.effective_quantity = effectiveQuantity;
+  }
+  simulatedCartError.hidden = true;
+  simulatedCartMovePending = true;
+  simulatedCartStatus.textContent = "Saving this item to the local simulated cart…";
+  renderSimulatedCart(savedItem);
+  try {
+    const path = `/api/wishlist/${encodeURIComponent(savedItem.store)}/${encodeURIComponent(savedItem.product_code)}/simulated-cart`;
+    const response = await fetch(`${WISHLIST_API_ORIGIN}${path}`, {
+      method: "POST",
+      mode: "cors",
+      credentials: "omit",
+      cache: "no-store",
+      redirect: "error",
+      headers: { Accept: "application/json", "Content-Type": "application/json" },
+      body: JSON.stringify(requestBody),
+    });
+    const payload = await response.json() as unknown;
+    if (response.status === 409 && isRecord(payload) && payload.error === "quantity_choice_required") {
+      const choices = payload.eligible_quantities;
+      if (!Array.isArray(choices) || choices.length < 2
+        || choices.some(quantity => !Number.isSafeInteger(quantity) || (quantity as number) < 1)
+        || new Set(choices).size !== choices.length) {
+        throw new Error("The local API returned invalid effective quantity choices.");
+      }
+      eligibleSimulatedCartQuantities = choices as number[];
+      simulatedCartChoiceRequired = true;
+      simulatedCartChoiceIdentity = `${savedItem.store}\u0000${savedItem.product_code}`;
+      simulatedCartQuantity.replaceChildren(textElement("option", "", "Choose a quantity"));
+      for (const quantity of eligibleSimulatedCartQuantities) {
+        const option = document.createElement("option");
+        option.value = String(quantity);
+        option.textContent = `${quantity} ${quantity === 1 ? "unit" : "units"}`;
+        simulatedCartQuantity.append(option);
+      }
+      simulatedCartQuantity.value = "";
+      simulatedCartStatus.textContent = "Matching offers imply different effective quantities. Choose one before local persistence.";
+      renderSimulatedCart(savedItem);
+      return;
+    }
+    if (!response.ok) throw new Error(`Local API request failed (${response.status}).`);
+    if (!isRecord(payload) || !isRecord(payload.item)) {
+      throw new Error("The local simulated-cart API did not confirm the move.");
+    }
+    const movedItem = parseSimulatedCartItem(payload.item);
+    if (movedItem.store !== savedItem.store || movedItem.product_code !== savedItem.product_code) {
+      throw new Error("The local simulated-cart API confirmed a different item.");
+    }
+
+    clearSimulatedCartQuantityChoice();
+    simulatedCartItems = [
+      ...simulatedCartItems.filter(cartItem =>
+        !(cartItem.store === movedItem.store && cartItem.product_code === movedItem.product_code)),
+      movedItem,
+    ];
+    wishlistItems = wishlistItems.filter(wishlistItem =>
+      !(wishlistItem.store === movedItem.store && wishlistItem.product_code === movedItem.product_code),
+    );
+    activeWishlistItem = null;
+    isWishlistEditing = false;
+    renderWishlist(null);
+    simulatedCartStatus.textContent = "Move confirmed in the local simulated cart.";
+  } catch (error) {
+    simulatedCartError.textContent = `Local simulated-cart move not confirmed. Refresh both local lists before retrying${error instanceof Error ? ` (${error.message})` : ""}.`;
+    simulatedCartError.hidden = false;
+  } finally {
+    simulatedCartMovePending = false;
+    renderSimulatedCart(activeWishlistItem);
+  }
+}
+
 function renderWishlist(item: WishlistEntryData | null = activeWishlistItem): void {
+  renderSimulatedCart(item);
   wishlistStoreKey.textContent = STORE_KEY;
   wishlistProductCode.textContent = activeProduct?.product_code ?? "—";
   const isFavorite = activeProduct?.sources.includes("favorites") ?? false;
@@ -932,6 +1090,17 @@ function renderWishlist(item: WishlistEntryData | null = activeWishlistItem): vo
   }
 }
 
+async function loadSimulatedCartSnapshot(): Promise<void> {
+  try {
+    simulatedCartItems = parseSimulatedCartItems(await getWishlistJson("/api/simulated-cart"));
+    simulatedCartApiAvailable = true;
+  } catch {
+    simulatedCartApiAvailable = false;
+    simulatedCartStatus.textContent = "Local simulated cart unavailable · start the local wishlist API and reload.";
+  }
+  renderSimulatedCart();
+}
+
 async function loadWishlistSnapshot(): Promise<void> {
   try {
     wishlistItems = parseWishlistItems(await getWishlistJson("/api/wishlist"));
@@ -941,8 +1110,16 @@ async function loadWishlistSnapshot(): Promise<void> {
     wishlistApiAvailable = false;
     wishlistApiStatus.textContent = "Local wishlist API unavailable · start make wishlist-api and reload.";
   }
+  await loadSimulatedCartSnapshot();
   renderWishlist(null);
 }
+
+simulatedCartMoveButton.addEventListener("click", () => {
+  void moveReadyItemToSimulatedCart();
+});
+simulatedCartQuantity.addEventListener("change", () => {
+  renderSimulatedCart(activeWishlistItem);
+});
 
 async function restoreRulesFor(product: Product, requestVersion: number): Promise<void> {
   const existing = selectedWishlistItem(product);

@@ -305,6 +305,12 @@ h1 { margin: 0; color: var(--ink); font-size: 25px; line-height: 1.2; letter-spa
 .batch-history { color: #405a6b; border-color: var(--line); background: #f0f3f5; }
 .batch-row-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 10px; }
 .offer-footnote { margin: 8px 0 0; color: #526d7c; font-size: 10px; line-height: 1.45; }
+.simulated-cart { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line-soft); }
+.simulated-cart h4 { margin: 0; color: #223f52; font-size: 12px; font-weight: 720; }
+.simulated-cart-note, #simulated-cart-status { margin: 5px 0 0; color: #405a6b; font-size: 10px; line-height: 1.45; }
+#simulated-cart-items { display: grid; gap: 5px; margin: 8px 0 0; padding: 0; list-style: none; }
+#simulated-cart-items li { padding: 8px 9px; border: 1px solid var(--line); border-radius: 8px; color: #405a6b; background: #fff; font-size: 10px; line-height: 1.45; font-variant-numeric: tabular-nums; }
+#simulated-cart-move-button { margin-top: 10px; }
 .rule-match-details { display: grid; gap: 6px; margin: 10px 0 0; padding: 0; list-style: none; }
 .rule-match-details li { padding: 8px 9px; border-left: 2px solid var(--green); border-radius: 8px; color: #405a6b; background: #f8fcfa; font-size: 10px; line-height: 1.45; }
 .rule-match-details strong { color: var(--ink); }

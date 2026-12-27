@@ -133,17 +133,23 @@ function createApis({
   monitorProductCode = "000123",
   monitorPriceOptions = [],
   monitorHistory = null,
+  initialWishlistItem = null,
+  initialSimulatedCartItems = [],
+  eligibleSimulatedCartQuantities = [],
+  failNextSimulatedCartMove = false,
 } = {}) {
   const calls = [];
   const productCode = monitorProductCode;
   let latestObservationId = 71;
   let latestObservedAt = "2025-04-01T12:00:00Z";
-  let item = null;
+  let item = initialWishlistItem === null ? null : clone(initialWishlistItem);
+  let simulatedCartItems = clone(initialSimulatedCartItems);
   let nextBatchId = 1;
   let shouldFailWrite = failNextWishlistWrite;
   let shouldFailRefreshAfterPut = failWishlistRefreshAfterPut;
   let shouldFailRefreshAfterOffer = failWishlistRefreshAfterOffer;
   let shouldFailNextWishlistListRead = false;
+  let shouldFailSimulatedCartMove = failNextSimulatedCartMove;
   const defaults = new Map();
   const batches = [];
   const product = () => ({
@@ -239,6 +245,38 @@ function createApis({
     }
 
     const path = url.pathname.split("/").map(segment => decodeURIComponent(segment));
+    if (method === "GET" && url.pathname === "/api/simulated-cart") {
+      return jsonResponse({ items: clone(simulatedCartItems) });
+    }
+    if (method === "POST" && path.length === 6 && path[1] === "api" && path[2] === "wishlist" && path[5] === "simulated-cart") {
+      if (shouldFailSimulatedCartMove) {
+        shouldFailSimulatedCartMove = false;
+        return jsonResponse({ error: "database_unavailable" }, 503);
+      }
+      if (!item || item.store !== path[3] || item.product_code !== path[4]) {
+        return jsonResponse({ error: "wishlist_item_not_found" }, 404);
+      }
+      if (!currentItem().readiness.ready) return jsonResponse({ error: "wishlist_item_not_ready" }, 409);
+      if (eligibleSimulatedCartQuantities.length > 1 && body?.effective_quantity === undefined) {
+        return jsonResponse({
+          error: "quantity_choice_required",
+          eligible_quantities: clone(eligibleSimulatedCartQuantities),
+        }, 409);
+      }
+      const effectiveQuantity = body?.effective_quantity ?? eligibleSimulatedCartQuantities[0] ?? item.desired_quantity;
+      if (eligibleSimulatedCartQuantities.length && !eligibleSimulatedCartQuantities.includes(effectiveQuantity)) {
+        return jsonResponse({ error: "invalid_quantity_choice" }, 400);
+      }
+      const moved = {
+        store: item.store,
+        product_code: item.product_code,
+        desired_quantity: item.desired_quantity,
+        effective_quantity: effectiveQuantity,
+      };
+      simulatedCartItems.push(moved);
+      item = null;
+      return jsonResponse({ item: moved });
+    }
     if (method === "GET" && url.pathname === "/api/wishlist") {
       if (shouldFailNextWishlistListRead) {
         shouldFailNextWishlistListRead = false;
@@ -297,6 +335,7 @@ function createApis({
     calls,
     fetch: fetchLocal,
     currentItem: () => clone(item),
+    simulatedCartItems: () => clone(simulatedCartItems),
     offerBatches: () => clone(batches),
     setLatestObservation(id, observedAt) {
       latestObservationId = id;
@@ -359,6 +398,128 @@ function selectMode(document, mode) {
   setChecked(document, "wishlist-mode-add-now", mode === "add_now");
   setChecked(document, "wishlist-mode-convenient", mode === "when_convenient");
 }
+
+test("ready wishlist items move only by explicit action into a local simulated cart", async () => {
+  const { document, apis } = await mount({
+    initialWishlistItem: {
+      store: "metro",
+      product_code: "000123",
+      desired_quantity: 2,
+      mode: "add_now",
+      rules: [],
+    },
+    eligibleSimulatedCartQuantities: [4],
+  });
+
+  element(document, "simulated-cart-panel");
+  assert.match(indexHtml, /Local simulated cart/);
+  assert.match(indexHtml, /Simulation only\. This does not change Metro/);
+  assert.equal(element(document, "simulated-cart-move-button").hidden, false);
+  assert.equal(element(document, "simulated-cart-quantity-choice").hidden, true);
+  assert.deepEqual(apis.simulatedCartItems(), []);
+  assert.equal(apis.calls.some(call => call.method === "POST" && call.pathname.endsWith("/simulated-cart")), false);
+
+  click(document, "simulated-cart-move-button");
+  await settle();
+
+  assert.equal(apis.currentItem(), null);
+  assert.deepEqual(apis.simulatedCartItems(), [{
+    store: "metro",
+    product_code: "000123",
+    desired_quantity: 2,
+    effective_quantity: 4,
+  }]);
+  assert.match(element(document, "simulated-cart-items").textContent, /desired quantity: 2.*effective quantity: 4/i);
+  assert.match(element(document, "monitor-favorite").textContent, /Present · monitor favorite/);
+  assert.equal(apis.calls.filter(call => call.method === "POST" && call.pathname.endsWith("/simulated-cart")).length, 1);
+  assert.equal(apis.calls.filter(call => call.origin === "http://127.0.0.1:8765").every(call => call.method === "GET"), true);
+});
+
+test("different effective offer quantities require a user choice before local cart persistence", async () => {
+  const { document, apis } = await mount({
+    initialWishlistItem: {
+      store: "metro",
+      product_code: "000123",
+      desired_quantity: 2,
+      mode: "add_now",
+      rules: [],
+    },
+    eligibleSimulatedCartQuantities: [2, 4],
+  });
+
+  click(document, "simulated-cart-move-button");
+  await settle();
+
+  const choice = element(document, "simulated-cart-quantity-choice");
+  const moveButton = element(document, "simulated-cart-move-button");
+  assert.equal(choice.hidden, false);
+  assert.match(element(document, "simulated-cart-quantity").textContent, /2 units.*4 units/);
+  assert.equal(moveButton.disabled, true);
+  assert.equal(apis.simulatedCartItems().length, 0);
+  assert.notEqual(apis.currentItem(), null);
+
+  const quantity = element(document, "simulated-cart-quantity");
+  quantity.value = "4";
+  quantity.dispatch("change");
+  assert.equal(moveButton.disabled, false);
+  click(document, "simulated-cart-move-button");
+  await settle();
+
+  assert.deepEqual(apis.simulatedCartItems(), [{
+    store: "metro",
+    product_code: "000123",
+    desired_quantity: 2,
+    effective_quantity: 4,
+  }]);
+  assert.equal(apis.currentItem(), null);
+  assert.deepEqual(
+    apis.calls.filter(call => call.method === "POST" && call.pathname.endsWith("/simulated-cart")).map(call => call.body),
+    [{}, { effective_quantity: 4 }],
+  );
+});
+
+test("waiting wishlist items stay waiting and cannot be moved to the local simulated cart", async () => {
+  const { document, apis } = await mount({ initialWishlistItem: {
+    store: "metro",
+    product_code: "000123",
+    desired_quantity: 3,
+    mode: "when_convenient",
+    rules: [],
+  } });
+
+  assert.match(element(document, "wishlist-readiness").textContent, /Waiting · When in a deal/);
+  assert.equal(element(document, "simulated-cart-move-button").hidden, true);
+  click(document, "simulated-cart-move-button");
+  await settle();
+
+  assert.notEqual(apis.currentItem(), null);
+  assert.deepEqual(apis.simulatedCartItems(), []);
+  assert.equal(apis.calls.some(call => call.method === "POST" && call.pathname.endsWith("/simulated-cart")), false);
+  assert.match(element(document, "monitor-favorite").textContent, /Present · monitor favorite/);
+  assert.equal(apis.calls.filter(call => call.origin === "http://127.0.0.1:8765").every(call => call.method === "GET"), true);
+});
+
+test("unconfirmed local simulated-cart writes keep the wishlist item visible", async () => {
+  const { document, apis } = await mount({
+    failNextSimulatedCartMove: true,
+    initialWishlistItem: {
+      store: "metro",
+      product_code: "000123",
+      desired_quantity: 2,
+      mode: "add_now",
+      rules: [],
+    },
+  });
+
+  click(document, "simulated-cart-move-button");
+  await settle();
+
+  assert.notEqual(apis.currentItem(), null);
+  assert.deepEqual(apis.simulatedCartItems(), []);
+  assert.equal(element(document, "simulated-cart-error").hidden, false);
+  assert.match(element(document, "wishlist-membership").textContent, /Saved locally/);
+  assert.match(element(document, "monitor-favorite").textContent, /Present · monitor favorite/);
+});
 
 test("Product Explorer filters loaded products in place without issuing API requests", async () => {
   const { document, apis } = await mount({ extraProducts: [{
@@ -590,7 +751,7 @@ test("Product Explorer uses S10 wishlist wording and preserves the stored quanti
     { desired_quantity: 4, mode: "when_convenient" },
   );
   assert.match(element(document, "wishlist-summary").textContent, /When in a deal waits for any current matching rule, including a qualifying history drop/);
-  assert.ok(apis.calls.every(call => !call.pathname.includes("simulated-cart")));
+  assert.ok(apis.calls.every(call => call.method !== "POST" || !call.pathname.endsWith("/simulated-cart")));
 });
 
 test("Product Explorer explicitly adds, edits, removes, and restores exact-identity rule defaults", async () => {
