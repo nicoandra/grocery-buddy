@@ -924,7 +924,7 @@ test("all S7 copy is absent from the page and dynamic monitor status", async () 
   assert.doesNotMatch(element(document, "source-status").textContent, /Read-only monitor snapshot/);
 });
 
-test("Product Explorer plots every listing and explicit option series with separate quantity and basis labels", async () => {
+test("Product Explorer plots min-buy-1 totals as listings and keeps multi-buy series distinct", async () => {
   const singleUnit = {
     total_price: 5.99,
     min_quantity: 1,
@@ -973,7 +973,7 @@ test("Product Explorer plots every listing and explicit option series with separ
   assert.equal(chart.getAttribute("hidden"), null);
   const legend = element(document, "chart-legend").textContent;
   assert.match(legend, /Listing total · current listed price/);
-  assert.match(legend, /Single-unit option total · Min\. buy 1 unit/);
+  assert.doesNotMatch(legend, /Single-unit option total/);
   assert.match(legend, /Offer total · Min\. buy 2 units · offer basis 100 g · option 1/);
   assert.match(legend, /Offer total · Min\. buy 2 units · offer basis 100 g · option 2/);
   assert.match(legend, /Calculated per-item offer · Min\. buy 2 units/);
@@ -984,8 +984,11 @@ test("Product Explorer plots every listing and explicit option series with separ
   const pointTitles = chart.children
     .filter(child => child.tagName === "CIRCLE")
     .map(circle => circle.children[0]?.textContent ?? "");
-  assert.equal(pointTitles.length, 14, "listing, option, and daily-average values share the offer chart");
-  assert.equal(pointTitles.filter(title => title.includes("Single-unit option total") && title.includes("CAD $5.99")).length, 2);
+  assert.equal(pointTitles.length, 12, "listing, multi-buy offer, and daily-average values share the offer chart");
+  assert.equal(pointTitles.filter(title => title.includes("Listing total") && title.includes("CAD $5.99")).length, 2,
+    "the min-buy-1 total is shown through the listing series");
+  assert.equal(pointTitles.some(title => title.includes("Single-unit option total")), false,
+    "the min-buy-1 total is not duplicated as a separate option series");
   assert.equal(pointTitles.filter(title => title.includes("Offer total") && title.includes("CAD $10.58")).length, 2);
   assert.ok(pointTitles.some(title => title.includes("Offer total") && title.includes("CAD $12.00")));
   assert.ok(pointTitles.some(title => title.includes("Calculated per-item offer") && title.includes("CAD $5.29")));

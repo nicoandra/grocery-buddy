@@ -430,10 +430,27 @@ export function productHasOffer(product: Product, history: readonly PriceObserva
   });
 }
 
+function selectedSingleUnitOption(observation: PriceObservation): PriceOption | undefined {
+  return (observation.price_options ?? []).find(option =>
+    option.min_quantity === 1 && priceToMinor(option.total_price) !== null,
+  );
+}
+
+function selectedListingPriceHistory(history: readonly PriceObservation[]): PriceObservation[] {
+  return history.map(observation => {
+    const listingOption = selectedSingleUnitOption(observation);
+    const listingPriceMinor = listingOption ? priceToMinor(listingOption.total_price) : null;
+    return listingPriceMinor === null
+      ? observation
+      : { ...observation, current_price_minor: listingPriceMinor };
+  });
+}
+
 export function buildChartPriceSeries(history: readonly PriceObservation[]): ChartPriceSeries[] {
   const dailyHistory = deduplicateObservationsByUtcDay(history);
+  const listingHistory = selectedListingPriceHistory(dailyHistory);
   const series: ChartPriceSeries[] = [];
-  const listingSegments = buildChartSegments(dailyHistory);
+  const listingSegments = buildChartSegments(listingHistory);
   if (listingSegments.length) {
     series.push({ kind: "listing", label: "Listing total · current listed price", segments: listingSegments });
   }
@@ -485,6 +502,7 @@ export function buildChartPriceSeries(history: readonly PriceObservation[]): Cha
         .filter(option => optionBaseKey(option) === slot.baseKey)[slot.occurrence];
     const optionSegments = (
       priceFor: (option: PriceOption) => number | null,
+      includeOption: (observation: PriceObservation, option: PriceOption) => boolean = () => true,
     ): ChartPoint[][] => {
       const segments: ChartPoint[][] = [];
       let current: ChartPoint[] = [];
@@ -495,7 +513,7 @@ export function buildChartPriceSeries(history: readonly PriceObservation[]): Cha
       for (const observation of dailyHistory) {
         const timestamp = Date.parse(observation.observed_at);
         const option = matchingOption(observation);
-        const price = option ? priceFor(option) : null;
+        const price = option && includeOption(observation, option) ? priceFor(option) : null;
         const priceMinor = price === null ? null : priceToMinor(price);
         if (priceMinor === null || !Number.isFinite(timestamp)) {
           finish();
@@ -508,7 +526,10 @@ export function buildChartPriceSeries(history: readonly PriceObservation[]): Cha
     };
     const totalKind = slot.minQuantity === 1 ? "option-total" : "offer-total";
     const totalLabel = `${slot.minQuantity === 1 ? "Single-unit option total" : "Offer total"} · ${quantityLabel}${basisLabel}${optionLabel}`;
-    const totalSegments = optionSegments(option => option.total_price);
+    const totalSegments = optionSegments(
+      option => option.total_price,
+      (observation, option) => slot.minQuantity !== 1 || selectedSingleUnitOption(observation) !== option,
+    );
     if (totalSegments.length) series.push({ kind: totalKind, label: totalLabel, segments: totalSegments });
 
     if (slot.minQuantity > 1) {
@@ -532,11 +553,11 @@ export function buildChartPriceSeries(history: readonly PriceObservation[]): Cha
       }
     }
   }
-  const sevenDaySegments = buildMovingAverageSegments(dailyHistory, 7);
+  const sevenDaySegments = buildMovingAverageSegments(listingHistory, 7);
   if (sevenDaySegments.length) {
     series.push({ kind: "moving-average-7", label: "7-day moving average", segments: sevenDaySegments });
   }
-  const fourteenDaySegments = buildMovingAverageSegments(dailyHistory, 14);
+  const fourteenDaySegments = buildMovingAverageSegments(listingHistory, 14);
   if (fourteenDaySegments.length) {
     series.push({ kind: "moving-average-14", label: "14-day moving average", segments: fourteenDaySegments });
   }
