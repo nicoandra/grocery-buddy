@@ -1529,9 +1529,13 @@ async function selectProduct(product: Product): Promise<void> {
       refreshSelectedWishlist(product, thisSelection),
     ]);
     if (thisSelection !== selectionVersion) return;
+    const refreshedProduct = { ...product, isOffer: productHasOffer(product, history) };
+    products = products.map(candidate => candidate.product_code === product.product_code ? refreshedProduct : candidate);
+    activeProduct = refreshedProduct;
+    renderProductList();
     const dailyHistory = deduplicateObservationsByUtcDay(history);
     activeLatestObservation = dailyHistory.at(-1) ?? product.latest_price;
-    renderHistory(product, dailyHistory);
+    renderHistory(refreshedProduct, dailyHistory);
     renderWishlist(activeWishlistItem);
   } catch {
     if (thisSelection !== selectionVersion) return;

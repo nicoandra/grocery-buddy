@@ -304,6 +304,33 @@ test("offer classification combines current sale evidence, multi-buy options, an
   }, sevenOnly), false, "a price above both averages is not an offer");
 });
 
+test("offer classification uses the latest same-day history signal over stale snapshot evidence", () => {
+  const hasOffer = (explorer as unknown as {
+    productHasOffer?: (product: Product, history: readonly ReturnType<typeof observation>[]) => boolean;
+  }).productHasOffer;
+  assert.equal(typeof hasOffer, "function");
+  if (!hasOffer) return;
+
+  const staleOnSale = {
+    product_code: "000123",
+    name: "Apples",
+    latest_price: { ...observation("2025-04-01T10:00:00Z", 500), on_sale: true },
+  } as Product;
+  const newerNoSale = { ...observation("2025-04-01T23:00:00Z", 500), on_sale: false };
+  assert.equal(hasOffer(staleOnSale, [newerNoSale]), false,
+    "a newer same-day source signal supersedes stale snapshot on-sale evidence");
+
+  const staleMultiBuy = {
+    ...staleOnSale,
+    latest_price: {
+      ...observation("2025-04-01T10:00:00Z", 500),
+      price_options: [{ total_price: 8, min_quantity: 2, unit_price: null, unit_price_basis: null, expires_at: null }],
+    },
+  } as Product;
+  assert.equal(hasOffer(staleMultiBuy, [{ ...newerNoSale, price_options: [] }]), false,
+    "a newer same-day observation without a multi-buy option supersedes stale snapshot options");
+});
+
 test("daily chart series plot both moving averages without retaining duplicate-day prices", () => {
   const buildPriceSeries = (explorer as unknown as {
     buildChartPriceSeries?: (history: readonly ReturnType<typeof observation>[]) => {

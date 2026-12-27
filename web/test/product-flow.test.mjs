@@ -128,6 +128,7 @@ function createApis({
   failNextWishlistWrite = false,
   failWishlistRefreshAfterPut = false,
   failWishlistRefreshAfterOffer = false,
+  failFirstProductHistoryRequest = false,
   extraProducts = [],
   monitorCurrentPriceMinor = 479,
   monitorProductCode = "000123",
@@ -150,6 +151,7 @@ function createApis({
   let shouldFailRefreshAfterOffer = failWishlistRefreshAfterOffer;
   let shouldFailNextWishlistListRead = false;
   let shouldFailSimulatedCartMove = failNextSimulatedCartMove;
+  let shouldFailProductHistoryRequest = failFirstProductHistoryRequest;
   const defaults = new Map();
   const batches = [];
   const product = () => ({
@@ -236,6 +238,10 @@ function createApis({
       if (method !== "GET") return jsonResponse({ error: "method_not_allowed" }, 405);
       if (url.pathname === "/api/products") return jsonResponse({ products: [product(), ...clone(extraProducts)] });
       if (url.pathname === `/api/products/${productCode}/history`) {
+        if (shouldFailProductHistoryRequest) {
+          shouldFailProductHistoryRequest = false;
+          return jsonResponse({ error: "transient_history_failure" }, 503);
+        }
         return jsonResponse({ product_code: productCode, history: history() });
       }
       return jsonResponse({ error: "not_found" }, 404);
@@ -766,6 +772,31 @@ test("Product Explorer marks offers, filters to them, and deduplicates daily his
   assert.doesNotMatch(element(document, "chart-legend").textContent, /Explicit unit basis/);
   assert.doesNotMatch(indexHtml, /LISTING OBSERVATION|Not a price paid/);
   assert.doesNotMatch(indexHtml, /Wishlist add, edit, and remove actions never change monitor source membership\./);
+});
+
+test("Product Explorer refreshes offer filtering after the preload fails and selection history retry succeeds", async () => {
+  const { document, apis } = await mount({
+    failFirstProductHistoryRequest: true,
+    monitorCurrentPriceMinor: 479,
+    monitorHistory: [{
+      current_price_minor: 479,
+      regular_price_minor: null,
+      currency: "CAD",
+      on_sale: true,
+      source: "favorites",
+      observed_at: "2025-04-01T23:00:00Z",
+      price_options: [],
+    }],
+  });
+
+  const historyRequests = apis.calls.filter(call =>
+    call.origin === "http://127.0.0.1:8765" && call.pathname === "/api/products/000123/history",
+  );
+  assert.equal(historyRequests.length, 2, "failed status preload is retried by product selection");
+  assert.match(element(document, "product-list").textContent, /Organic Gala apples.*Offer/);
+  setChecked(document, "offers-only", true);
+  assert.match(element(document, "product-list").textContent, /Organic Gala apples/);
+  assert.equal(element(document, "history-count").textContent, "1 observation");
 });
 
 test("Product Explorer calculates per-unit offer price and savings from same-observation options", async () => {

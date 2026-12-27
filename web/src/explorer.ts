@@ -412,7 +412,6 @@ function hasQualifyingMultiBuyOption(observation: PriceObservation | null): bool
 }
 
 export function productHasOffer(product: Product, history: readonly PriceObservation[]): boolean {
-  if (product.latest_price?.on_sale === true || hasQualifyingMultiBuyOption(product.latest_price)) return true;
   const dailyHistory = deduplicateObservationsByUtcDay([
     ...history,
     ...(product.latest_price ? [product.latest_price] : []),
