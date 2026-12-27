@@ -177,6 +177,10 @@ class MetroLoginProfileTests(unittest.TestCase):
             self.assertNotEqual(result.returncode, 0)
             self.assertEqual(capture.read_text(), captured)
 
+            result = subprocess.run(["make", "metro-session-check"], cwd=Path(__file__).parents[1], env=environment, input="", capture_output=True, text=True, check=False)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertEqual(capture.read_text(), captured)
+
             cookie_file.unlink()
             result = subprocess.run(["make", "metro-session-check"], cwd=Path(__file__).parents[1], env=environment, input="y\n", capture_output=True, text=True, check=False)
             self.assertNotEqual(result.returncode, 0)
@@ -218,6 +222,10 @@ class MetroLoginProfileTests(unittest.TestCase):
             ])
 
             result = subprocess.run(["make", "monitor-refresh"], cwd=Path(__file__).parents[1], env=environment, input="n\n", capture_output=True, text=True, check=False)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertEqual(capture.read_text(), captured)
+
+            result = subprocess.run(["make", "monitor-refresh"], cwd=Path(__file__).parents[1], env=environment, input="", capture_output=True, text=True, check=False)
             self.assertNotEqual(result.returncode, 0)
             self.assertEqual(capture.read_text(), captured)
 

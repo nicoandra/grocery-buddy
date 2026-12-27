@@ -46,6 +46,9 @@ wishlist-api:
 
 monitor-refresh:
 	@set -eu; \
+	printf 'Refresh Metro data using the dedicated session? [y/N] '; \
+	IFS= read -r confirmation || confirmation=; \
+	case "$$confirmation" in y|Y) ;; *) echo "Cancelled." >&2; exit 1 ;; esac; \
 	cookies_file="$${METRO_COOKIES_FILE-$${HOME}/.config/grocery-metro-test/cookies.json}"; \
 	test -s "$$cookies_file" || { echo "Dedicated Metro cookie file is missing or empty; run make metro-login-profile first." >&2; exit 2; }; \
 	cookie_sha="$$(shasum -a 256 "$$cookies_file" | awk '{print $$1}')"; \
@@ -66,6 +69,9 @@ metro-login-profile:
 
 metro-session-check:
 	@set -eu; \
+	printf 'Check Metro session using the dedicated session? [y/N] '; \
+	IFS= read -r confirmation || confirmation=; \
+	case "$$confirmation" in y|Y) ;; *) echo "Cancelled." >&2; exit 1 ;; esac; \
 	cookies_file="$${METRO_COOKIES_FILE-$${HOME}/.config/grocery-metro-test/cookies.json}"; \
 	test -s "$$cookies_file" || { echo "Dedicated Metro cookie file is missing or empty; run make metro-login-profile first." >&2; exit 2; }; \
 	cookie_sha="$$(shasum -a 256 "$$cookies_file" | awk '{print $$1}')"; \
