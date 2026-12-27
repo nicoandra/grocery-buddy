@@ -436,6 +436,15 @@ function selectedSingleUnitOption(observation: PriceObservation): PriceOption | 
   );
 }
 
+function samePriceOption(left: PriceOption, right: PriceOption): boolean {
+  return left.min_quantity === right.min_quantity
+    && left.total_price === right.total_price
+    && left.unit_price === right.unit_price
+    && left.unit_price_basis?.quantity === right.unit_price_basis?.quantity
+    && left.unit_price_basis?.unit === right.unit_price_basis?.unit
+    && left.expires_at === right.expires_at;
+}
+
 function selectedListingPriceHistory(history: readonly PriceObservation[]): PriceObservation[] {
   return history.map(observation => {
     const listingOption = selectedSingleUnitOption(observation);
@@ -528,7 +537,11 @@ export function buildChartPriceSeries(history: readonly PriceObservation[]): Cha
     const totalLabel = `${slot.minQuantity === 1 ? "Single-unit option total" : "Offer total"} · ${quantityLabel}${basisLabel}${optionLabel}`;
     const totalSegments = optionSegments(
       option => option.total_price,
-      (observation, option) => slot.minQuantity !== 1 || selectedSingleUnitOption(observation) !== option,
+      (observation, option) => {
+        if (slot.minQuantity !== 1) return true;
+        const selected = selectedSingleUnitOption(observation);
+        return !selected || !samePriceOption(option, selected);
+      },
     );
     if (totalSegments.length) series.push({ kind: totalKind, label: totalLabel, segments: totalSegments });
 

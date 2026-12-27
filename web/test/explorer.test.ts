@@ -220,6 +220,43 @@ test("029145081064 chart uses min-buy-1 total for listing and moving-average ser
   );
 });
 
+test("equivalent duplicate min-buy-1 options are suppressed from chart series", () => {
+  const buildPriceSeries = (explorer as unknown as {
+    buildChartPriceSeries?: (history: readonly ReturnType<typeof observation>[]) => {
+      kind: string;
+      segments: { priceMinor: number }[][];
+    }[];
+  }).buildChartPriceSeries;
+  assert.equal(typeof buildPriceSeries, "function");
+  if (!buildPriceSeries) return;
+
+  const single = {
+    total_price: 6.29,
+    min_quantity: 1,
+    unit_price: null,
+    unit_price_basis: null,
+    expires_at: null,
+  };
+  const offer = {
+    total_price: 10.58,
+    min_quantity: 2,
+    unit_price: 1.06,
+    unit_price_basis: { quantity: 100, unit: "g" },
+    expires_at: null,
+  };
+  const series = buildPriceSeries([{
+    ...observation("2025-04-01T10:00:00Z", 1058),
+    price_options: [single, { ...single }, offer],
+  }]);
+
+  assert.deepEqual(series.find(item => item.kind === "listing")?.segments.flat().map(point => point.priceMinor), [629]);
+  assert.deepEqual(series.filter(item => item.kind === "option-total"), [],
+    "all min-buy-1 options identical to the selected listing option are suppressed");
+  assert.deepEqual(series.filter(item => item.kind === "offer-total").map(item => item.segments.flat().map(point => point.priceMinor)), [[1058]]);
+  assert.deepEqual(series.filter(item => item.kind === "offer-per-item").map(item => item.segments.flat().map(point => point.priceMinor)), [[529]]);
+  assert.deepEqual(series.filter(item => item.kind === "explicit-unit-basis").map(item => item.segments.flat().map(point => point.priceMinor)), [[106]]);
+});
+
 test("selected min-buy-1 option is not duplicated while multi-buy totals remain plotted", () => {
   const buildPriceSeries = (explorer as unknown as {
     buildChartPriceSeries?: (history: readonly ReturnType<typeof observation>[]) => {
