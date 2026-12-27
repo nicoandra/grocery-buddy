@@ -187,7 +187,7 @@ class MetroLoginProfileTests(unittest.TestCase):
             self.assertIn("cookie file", result.stderr.lower())
             self.assertEqual(capture.read_text(), captured)
 
-    def test_make_monitor_refresh_prompts_and_sets_fresh_session_guard(self):
+    def test_make_monitor_refresh_runs_without_confirmation_and_sets_fresh_session_guard(self):
         with tempfile.TemporaryDirectory() as temporary_directory:
             root = Path(temporary_directory)
             cookie_file = root / "metro$session" / "cookies.json"
@@ -211,8 +211,12 @@ class MetroLoginProfileTests(unittest.TestCase):
                 "METRO_BANNER": "wrong", "METRO_LANGUAGE": "en",
             })
 
-            result = subprocess.run(["make", "monitor-refresh"], cwd=Path(__file__).parents[1], env=environment, input="y\n", capture_output=True, text=True, check=False)
+            result = subprocess.run(
+                ["make", "monitor-refresh"], cwd=Path(__file__).parents[1], env=environment,
+                stdin=subprocess.DEVNULL, capture_output=True, text=True, check=False,
+            )
             self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertNotIn("Refresh Metro data using the dedicated session? [y/N]", result.stdout + result.stderr)
             self.assertNotIn(payload.decode(), result.stdout + result.stderr)
             self.assertNotIn(hashlib.sha256(payload).hexdigest(), result.stdout + result.stderr)
             captured = capture.read_text()
@@ -221,16 +225,11 @@ class MetroLoginProfileTests(unittest.TestCase):
                 "-m", "grocery.monitor_refresh", "--db", str(database),
             ])
 
-            result = subprocess.run(["make", "monitor-refresh"], cwd=Path(__file__).parents[1], env=environment, input="n\n", capture_output=True, text=True, check=False)
-            self.assertNotEqual(result.returncode, 0)
-            self.assertEqual(capture.read_text(), captured)
-
-            result = subprocess.run(["make", "monitor-refresh"], cwd=Path(__file__).parents[1], env=environment, input="", capture_output=True, text=True, check=False)
-            self.assertNotEqual(result.returncode, 0)
-            self.assertEqual(capture.read_text(), captured)
-
             cookie_file.unlink()
-            result = subprocess.run(["make", "monitor-refresh"], cwd=Path(__file__).parents[1], env=environment, input="y\n", capture_output=True, text=True, check=False)
+            result = subprocess.run(
+                ["make", "monitor-refresh"], cwd=Path(__file__).parents[1], env=environment,
+                stdin=subprocess.DEVNULL, capture_output=True, text=True, check=False,
+            )
             self.assertNotEqual(result.returncode, 0)
             self.assertIn("cookie file", result.stderr.lower())
             self.assertEqual(capture.read_text(), captured)
@@ -294,7 +293,7 @@ class MetroLoginProfileTests(unittest.TestCase):
         ):
             with self.subTest(command=command):
                 self.assertIn(command, guide)
-        self.assertIn("[y/N]", guide)
+        self.assertNotIn("[y/N]", guide)
         self.assertIn("live Metro refresh", guide)
         self.assertNotIn("python3 -m venv", guide)
         self.assertNotIn("pip install", guide)

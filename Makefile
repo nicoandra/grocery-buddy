@@ -12,7 +12,7 @@ help:
 	  'Quick start (use separate terminals for the APIs and UI):' \
 	  '  1. Install the app and Metro dependencies: make install' \
 	  '  2. Optional: log in to Metro with make metro-login-profile, then refresh with make monitor-refresh.' \
-	  '     The refresh is an explicit live Metro refresh and prompts [y/N].' \
+	  '     The refresh is an explicit live Metro refresh using the dedicated session.' \
 	  '  3. Start each API in a separate terminal:' \
 	  '     make monitor-api -> http://127.0.0.1:8765' \
 	  '     make wishlist-api -> http://127.0.0.1:8766 (wishlist/simulated-cart API)' \
@@ -70,9 +70,6 @@ wishlist-api:
 
 monitor-refresh:
 	@set -eu; \
-	printf 'Refresh Metro data using the dedicated session? [y/N] '; \
-	IFS= read -r confirmation || confirmation=; \
-	case "$$confirmation" in y|Y) ;; *) echo "Cancelled." >&2; exit 1 ;; esac; \
 	cookies_file="$${METRO_COOKIES_FILE-$${HOME}/.config/grocery-metro-test/cookies.json}"; \
 	test -s "$$cookies_file" || { echo "Dedicated Metro cookie file is missing or empty; run make metro-login-profile first." >&2; exit 2; }; \
 	cookie_sha="$$(shasum -a 256 "$$cookies_file" | awk '{print $$1}')"; \
